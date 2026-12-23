@@ -1,0 +1,19 @@
+# Ascend backend — accepted stack direction (ADR-0001)
+# Python 3.13 | FastAPI modular monolith + PostgreSQL worker
+# Pinned 2026-12-19 from the verified .venv installation.
+
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]==3.3.10
+httpx==0.29.0
+pytest==9.2.0
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-sqlalchemy==0.67b2
+argon2-cffi==25.1.0

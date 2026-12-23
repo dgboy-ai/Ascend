@@ -1,0 +1,1296 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import BottomNav from "@/components/BottomNav";
+import SiteHeader from "@/components/SiteHeader";
+import { ElapsedLabel, IstClock } from "@/components/IstClock";
+import {
+  ApiError,
+  amendAttempt,
+  completeSeason,
+  deferRecovery,
+  finishToday,
+  getBacklog,
+  getBootstrap,
+  getPendingReconciliation,
+  reconcileMission,
+  startToday,
+  submitAttempt,
+  type BacklogItemPayload,
+  type CompletedSeason,
+  type PendingMission,
+  type TodayPayload,
+} from "@/lib/api";
+
+/*
+ * Page 1 — Today (Home), built to the reviewed reference (docs/design IMG-TODAY-01/02)
+ * and docs/UI_UX.md §2. Behavioural rules: docs/RULEBOOK.md (LIFE-*, TIME-*).
+ * Wired to the Ascend API (frontend/lib/api.ts): bootstrap loads today's mission,
+ * Start/validation/finish are server mutations; no localStorage mission state.
+ */
+
+type CommitmentDef = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  compulsory?: boolean;
+  durationLabel: string;
+  tint: string;
+  iconColor: string;
+  questions: string[];
+};
+
+const COMMITMENTS: CommitmentDef[] = [
+  {
+    id: "dsa",
+    title: "DSA Mastery",
+    subtitle: "2–3 questions",
+    durationLabel: "2h",
+    tint: "bg-[#e9f1fe]",
+    iconColor: "text-[#2f6df6]",
+    questions: [
+      "Did you write or document what you learned?",
+      "Did you practice it?",
+      "Did you revise it?",
+    ],
+  },
+  {
+    id: "ai",
+    title: "AI Engineering",
+    durationLabel: "2h",
+    tint: "bg-[#f1eafe]",
+    iconColor: "text-[#7c4dff]",
+    questions: [
+      "Did you write or document what you learned?",
+      "Did you practice it?",
+      "Did you revise it?",
+    ],
+  },
+  {
+    id: "comm",
+    title: "Communication",
+    compulsory: true,
+    durationLabel: "30m",
+    tint: "bg-[#e4f7ec]",
+    iconColor: "text-[#1faa59]",
+    questions: [
+      "Did you practice speaking aloud?",
+      "Did you review your mistakes?",
+      "Did you repeat the practice with improvement?",
+    ],
+  },
+];
+
+/* Local commitment ids -> backend campaign slugs (and back). */
+const SLUG_BY_COMMITMENT: Record<string, string> = {
+  dsa: "dsa",
+  ai: "ai-engineering",
+  comm: "communication-leadership",
+};
+const COMMITMENT_BY_SLUG: Record<string, string> = Object.fromEntries(
+  Object.entries(SLUG_BY_COMMITMENT).map(([id, slug]) => [slug, id])
+);
+
+/* ---------- IST helpers (display only; instants stay absolute) ---------- */
+
+function istParts(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h12",
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return {
+    weekday: get("weekday"),
+    day: get("day"),
+    month: get("month"),
+    year: get("year"),
+    hour: get("hour"),
+    minute: get("minute"),
+    dayPeriod: get("dayPeriod").toUpperCase(),
+    hour24: hour24FromParts(Number(get("hour")), get("dayPeriod")),
+  };
+}
+function hour24FromParts(hour12: number, dayPeriod: string) {
+  if (dayPeriod.toUpperCase() === "AM") return hour12 % 12;
+  return (hour12 % 12) + 12;
+}
+
+function istDateLine(date: Date) {
+  const p = istParts(date);
+  return `${p.weekday}, ${p.day} ${p.month} ${p.year} · ${p.hour}:${p.minute} ${p.dayPeriod} IST`;
+}
+function istTimeLabel(date: Date) {
+  const p = istParts(date);
+  return `${p.hour}:${p.minute} ${p.dayPeriod} IST`;
+}
+function greetingFor(date: Date, name: string) {
+  const h = istParts(date).hour24;
+  const word =
+    h >= 5 && h < 12
+      ? "Good morning"
+      : h >= 12 && h < 17
+        ? "Good afternoon"
+        : h >= 17 && h < 21
+          ? "Good evening"
+          : "Hello";
+  return name ? `${word}, ${name}.` : `${word}.`;
+}
+function istDateKey(date: Date) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+function elapsedMinutes(fromIso: string, to: Date) {
+  const ms = to.getTime() - new Date(fromIso).getTime();
+  return Math.max(0, Math.floor(ms / 60000));
+}
+function formatElapsed(totalMinutes: number) {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+function formatPercent(validated: number, assigned: number) {
+  if (assigned === 0) return "—";
+  const v = (validated / assigned) * 100;
+  const rounded = Math.round(v * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+}
+
+/* ---------- Icons (inline SVG, lucide-style strokes) ---------- */
+
+const svgProps = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  viewBox: "0 0 24 24",
+};
+const MenuIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+);
+const BellIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+);
+const PlayIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className}><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.88l10.5-6.86a1.03 1.03 0 0 0 0-1.76L9.56 4.26A1.03 1.03 0 0 0 8 5.14Z" /></svg>
+);
+const CodeIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6" /></svg>
+);
+const LayersIcon = ({ className = "h-[22px] w-[22px]" }: { className?: string }) => (
+  <svg {...svgProps} className={className}><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></svg>
+);
+const ChatIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></svg>
+);
+const CalendarIcon = ({ className = "h-[22px] w-[22px]" }: { className?: string }) => (
+  <svg {...svgProps} className={className}><path d="M8 2v4M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /></svg>
+);
+const ChartIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M7 15v-4M12 15V8M17 15v-7" /></svg>
+);
+const BookIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+);
+const CheckIcon = ({ className = "h-[18px] w-[18px]" }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M20 6 9 17l-5-5" /></svg>
+);
+const XIcon = () => (
+  <svg {...svgProps} className="h-5 w-5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+);
+const ICONS: Record<string, () => React.ReactNode> = {
+  dsa: () => <CodeIcon />,
+  ai: () => <LayersIcon />,
+  comm: () => <ChatIcon />,
+};
+
+/* ---------- Page ---------- */
+
+export default function TodayPage() {
+  const router = useRouter();
+  const [seasonDay, setSeasonDay] = useState(1);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [finishedAt, setFinishedAt] = useState<string | null>(null);
+  const [extraWork, setExtraWork] = useState<"yes" | "no" | "not-indicated">("not-indicated");
+  const [validated, setValidated] = useState<Record<string, { yesCount: number }>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState<{ status: number; message: string } | null>(null);
+  const [seasonStartsOn, setSeasonStartsOn] = useState<string | null>(null);
+  const [completedSeason, setCompletedSeason] = useState<CompletedSeason | null>(null);
+  const [todayDate, setTodayDate] = useState<string | null>(null);
+  const [pendingRecon, setPendingRecon] = useState<PendingMission[]>([]);
+  const [reconChoices, setReconChoices] = useState<Record<string, string>>({});
+  const [backlogItems, setBacklogItems] = useState<BacklogItemPayload[]>([]);
+  const [showDefer, setShowDefer] = useState(false);
+  const [deferReason, setDeferReason] = useState("");
+  const [amendMode, setAmendMode] = useState(false);
+  const [amendReason, setAmendReason] = useState("");
+  const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [apiAssignmentIds, setApiAssignmentIds] = useState<Record<string, string>>({});
+  const [apiCovered, setApiCovered] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [plannedTotalMinutes, setPlannedTotalMinutes] = useState(270);
+  const [recoveryCommitment, setRecoveryCommitment] = useState<CommitmentDef | null>(null);
+
+  function applyToday(payload: TodayPayload, displayName?: string) {
+    setStartedAt(payload.started_at);
+    setFinishedAt(payload.finished_at);
+    setExtraWork(
+      payload.extra_work_status === "additional_practice" ? "yes" : "not-indicated"
+    );
+    if (payload.season_day) setSeasonDay(payload.season_day);
+    setApiCovered(payload.covered_by_protection);
+    setPlannedTotalMinutes(payload.planned_total_minutes);
+    const ids: Record<string, string> = {};
+    const nextValidated: Record<string, { yesCount: number }> = {};
+    const nextFailed: Record<string, boolean> = {};
+    let recovery: CommitmentDef | null = null;
+    for (const a of payload.assignments) {
+      if (a.assignment_kind === "recovery") {
+        ids["recovery"] = a.id;
+        const base = COMMITMENTS.find((c) => c.id === COMMITMENT_BY_SLUG[a.campaign_slug]);
+        recovery = base
+          ? { ...base, id: "recovery", title: `Recovery · ${a.campaign_title}` }
+          : {
+              id: "recovery",
+              title: `Recovery · ${a.campaign_title}`,
+              durationLabel: "",
+              tint: "bg-[#e9f1fe]",
+              iconColor: "text-[#2f6df6]",
+              questions: [],
+            };
+        if (a.status === "validated") nextValidated["recovery"] = { yesCount: a.pass_count };
+        else if (a.failed_attempts > 0) nextFailed["recovery"] = true;
+        continue;
+      }
+      const cid = COMMITMENT_BY_SLUG[a.campaign_slug];
+      if (!cid) continue;
+      ids[cid] = a.id;
+      if (a.status === "validated") nextValidated[cid] = { yesCount: a.pass_count };
+      else if (a.failed_attempts > 0) nextFailed[cid] = true;
+    }
+    setApiAssignmentIds(ids);
+    setRecoveryCommitment(recovery);
+    setValidated(nextValidated);
+    setFailedIds(nextFailed);
+    if (displayName) setProfileName(displayName.trim().split(/\s+/)[0] ?? "");
+  }
+
+  // Validation modal state
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<boolean[]>([]);
+  const [result, setResult] = useState<{ pass: boolean; yesCount: number } | null>(null);
+
+  // Finish review + report modal
+  const [showFinish, setShowFinish] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [finishExtraWork, setFinishExtraWork] = useState<"yes" | "no" | "not-indicated">("not-indicated");
+
+
+  async function loadToday() {
+    try {
+        const boot = await getBootstrap();
+        setBootstrapError(null);
+      if (boot.onboarding && !boot.onboarding.completed) {
+        // Backend is the startup router: first-ever opening goes to onboarding.
+        router.replace("/onboarding");
+      } else if (boot.today) {
+        setTodayDate(boot.today.operational_date);
+        applyToday(boot.today, boot.user.display_name);
+        try {
+          const [pend, back] = await Promise.all([
+            getPendingReconciliation(),
+            getBacklog("outstanding", 20),
+          ]);
+          setPendingRecon(pend.pending);
+          setBacklogItems(back.backlog);
+        } catch {
+          /* reconciliation/backlog are best-effort side loads */
+        }
+      } else if (boot.completed_season) {
+        setCompletedSeason(boot.completed_season);
+        if (boot.user.display_name) {
+          setProfileName(boot.user.display_name.trim().split(/\s+/)[0] ?? "");
+        }
+      } else if (boot.onboarding?.season?.activation_date) {
+        setSeasonStartsOn(boot.onboarding.season.activation_date);
+        if (boot.user.display_name) {
+          setProfileName(boot.user.display_name.trim().split(/\s+/)[0] ?? "");
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+        } else {
+          setBootstrapError({
+            status: err instanceof ApiError ? err.status : 0,
+            message: err instanceof Error ? err.message : "Could not load today's mission from the server.",
+          });
+        }
+    } finally {
+      setBootstrapping(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadToday();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
+
+  async function reconcileOne(mission: PendingMission) {
+    const dispositions = mission.assignments
+      .filter((a) => a.status !== "validated")
+      .map((a) => ({ assignment_id: a.id, disposition: reconChoices[a.id] ?? "missed" }));
+    try {
+      await reconcileMission(mission.mission_id, dispositions);
+      setApiError(null);
+      await loadToday();
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : "Reconciliation failed.");
+    }
+  }
+
+  async function saveDeferral() {
+    if (!deferReason.trim()) {
+      setApiError("Add a short reason to defer this recovery.");
+      return;
+    }
+    try {
+      await deferRecovery(deferReason.trim());
+      setShowDefer(false);
+      setDeferReason("");
+      setApiError(null);
+      await loadToday();
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : "Could not defer recovery.");
+    }
+  }
+
+  async function completeSeasonNow() {
+    try {
+      await completeSeason();
+      setConfirmCompleteSeason(false);
+      setBootstrapping(true);
+      await loadToday();
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : "Could not complete the season.");
+    }
+  }
+
+  const commitments = recoveryCommitment ? [...COMMITMENTS, recoveryCommitment] : COMMITMENTS;
+  const assigned = commitments.length;
+  const validatedCount = Object.keys(validated).length;
+  const allValidated = validatedCount === assigned;
+  const isFinished = finishedAt !== null;
+  const isStarted = startedAt !== null || isFinished;
+  const percent = formatPercent(validatedCount, assigned);
+  const outcome = isFinished
+    ? validatedCount === assigned
+      ? "Fully fulfilled"
+      : validatedCount === 0
+        ? "Zero validated"
+        : "Partially fulfilled"
+    : null;
+
+  const protectedToday = apiCovered;
+
+  const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
+  const incompleteText =
+    incompleteNames.length === 1
+      ? `${incompleteNames[0]} is incomplete.`
+      : `${incompleteNames.slice(0, -1).join(", ")}${incompleteNames.length > 2 ? "," : ""} and ${incompleteNames[incompleteNames.length - 1]} are incomplete.`;
+
+  const active = COMMITMENTS.find((c) => c.id === activeId) ??
+    (recoveryCommitment && recoveryCommitment.id === activeId ? recoveryCommitment : null);
+
+  // Browser/device Back handling: each modal layer pushes one history
+  // sentinel; Back (popstate) dismisses the top layer instead of leaving.
+  type ModalLayer = "validation" | "finish" | "report";
+  const modalLayer: ModalLayer | null = showReport
+    ? "report"
+    : showFinish
+      ? "finish"
+      : activeId
+        ? "validation"
+        : null;
+  const modalLayerRef = useRef<ModalLayer | null>(null);
+  useEffect(() => {
+    modalLayerRef.current = modalLayer;
+  }, [modalLayer]);
+
+  function dismissTopModal() {
+    const layer = modalLayerRef.current;
+    if (layer === "report") {
+      setShowReport(false);
+    } else if (layer === "finish") {
+      setShowFinish(false);
+    } else if (layer === "validation") {
+      setActiveId(null);
+      setStep(0);
+      setAnswers([]);
+      setResult(null);
+    }
+    modalLayerRef.current = null;
+  }
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (modalLayerRef.current) dismissTopModal();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function pushModalHistory() {
+    try {
+      if (!window.history.state?.ascendModal) {
+        window.history.pushState({ ascendModal: true }, "");
+      }
+    } catch {
+      /* history unavailable — modal still works without Back trapping */
+    }
+  }
+
+  function requestCloseTop() {
+    try {
+      if (window.history.state?.ascendModal) {
+        router.back();
+        return;
+      }
+    } catch {
+      /* fall through to direct close */
+    }
+    dismissTopModal();
+  }
+
+  function openValidation(id: string) {
+    if (!startedAt || finishedAt || validated[id]) return;
+    setAmendMode(false);
+    setAmendReason("");
+    setActiveId(id);
+    setStep(0);
+    setAnswers([]);
+    setResult(null);
+    pushModalHistory();
+  }
+  function openAmendment(id: string) {
+    if (!startedAt || finishedAt || !validated[id]) return;
+    setAmendMode(true);
+    setAmendReason("");
+    setActiveId(id);
+    setStep(0);
+    setAnswers([]);
+    setResult(null);
+    pushModalHistory();
+  }
+  async function answer(value: boolean) {
+    if (!active) return;
+    const next = [...answers, value];
+    if (step < 2) {
+      setAnswers(next);
+      setStep(step + 1);
+      return;
+    }
+    const assignmentId = apiAssignmentIds[active.id];
+    if (!assignmentId) {
+      setApiError("Assignment is not available yet. Reload the page and try again.");
+      return;
+    }
+    if (amendMode && !amendReason.trim()) {
+      setApiError("Add a short reason for this amendment before answering.");
+      return;
+    }
+    try {
+      const res = amendMode
+        ? await amendAttempt(assignmentId, next, amendReason.trim())
+        : await submitAttempt(assignmentId, next);
+      setApiError(null);
+      setResult({ pass: res.passed, yesCount: res.pass_count });
+      if (res.passed) {
+        setValidated((v) => ({ ...v, [active.id]: { yesCount: res.pass_count } }));
+        setFailedIds((f) => ({ ...f, [active.id]: false }));
+      } else {
+        setFailedIds((f) => ({ ...f, [active.id]: true }));
+        if (amendMode) {
+          setValidated((v) => {
+            const nextValidated = { ...v };
+            delete nextValidated[active.id];
+            return nextValidated;
+          });
+        }
+      }
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : "Validation could not be saved.");
+      setResult({ pass: false, yesCount: next.filter(Boolean).length });
+    }
+  }
+  function closeValidation() {
+    setAmendMode(false);
+    setAmendReason("");
+    requestCloseTop();
+  }
+
+  function openFinish() {
+    setFinishExtraWork(extraWork);
+    setShowFinish(true);
+    pushModalHistory();
+  }
+
+  function openReport() {
+    setShowReport(true);
+    pushModalHistory();
+  }
+
+  async function startMission() {
+    if (startedAt || finishedAt) return;
+    try {
+      const payload = await startToday();
+      setApiError(null);
+      applyToday(payload);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+      } else {
+        setApiError(err instanceof Error ? err.message : "Could not start today's mission.");
+      }
+    }
+  }
+  async function confirmFinish() {
+    try {
+      const extra = finishExtraWork === "yes" ? "additional_practice" : "not_indicated";
+      await finishToday(extra, true);
+      setApiError(null);
+      const boot = await getBootstrap().catch(() => null);
+      if (boot?.today) applyToday(boot.today, boot.user.display_name);
+      setExtraWork(finishExtraWork);
+      setShowFinish(false);
+      setShowReport(true);
+      pushModalHistory();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+      } else {
+        setApiError(err instanceof Error ? err.message : "Could not finish the mission.");
+      }
+    }
+  }
+
+  const statePill = isFinished
+    ? { label: "Finished", classes: "bg-[#e8f0fe] text-[#2456e6]" }
+    : startedAt
+      ? { label: "In progress", classes: "bg-[#e7f8ec] text-[#14804a]" }
+      : { label: "Not started", classes: "bg-[#eef2f7] text-slate-600" };
+
+  if (bootstrapping) {
+    return (
+      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+        <div className="flex min-h-dvh w-full max-w-[430px] flex-col items-center justify-center border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] px-6 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+          <p className="bg-gradient-to-r from-[#12275a] to-[#2456e6] bg-clip-text font-display text-[30px] font-extrabold tracking-[-0.02em] text-transparent">
+            Ascend
+          </p>
+          <p className="mt-3 font-display text-[14px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
+            Loading today…
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootstrapError) {
+    const title =
+      bootstrapError.status === 0
+        ? "Can't reach the server"
+        : bootstrapError.status >= 500
+          ? "Server error"
+          : "Couldn't load today";
+    const body =
+      bootstrapError.status === 0
+        ? "The Ascend backend isn't responding right now. Make sure it's running, then try again. Your saved data is safe on the server."
+        : bootstrapError.status >= 500
+          ? "The server hit an error loading today. Your saved data is safe — try again in a moment."
+          : "Today couldn't be loaded right now. Your saved data is safe — try again.";
+    return (
+      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+          <SiteHeader />
+          <main className="flex flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
+            <span aria-hidden className="grid h-16 w-16 place-items-center rounded-[20px] border-2 border-red-200 bg-red-50 text-[28px] shadow-sm">
+              ⚠
+            </span>
+            <h1 className="mt-5 font-display text-[24px] font-extrabold leading-tight text-[#0b1b3a]">{title}</h1>
+            <p className="mt-2.5 max-w-[320px] text-[14px] font-medium leading-relaxed text-slate-500">{body}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setBootstrapping(true);
+                setBootstrapError(null);
+                void loadToday();
+              }}
+              className="mt-6 min-h-[52px] w-full rounded-[15px] bg-gradient-to-r from-[#2f6fed] to-[#2456e6] px-6 font-display text-[15px] font-extrabold text-white shadow-[0_10px_22px_rgba(36,86,230,0.35)] active:scale-[0.99]"
+            >
+              Try again
+            </button>
+            <p className="mt-5 w-full break-words rounded-[12px] border border-slate-200 bg-slate-50 px-3 py-2.5 text-left font-mono text-[11px] leading-relaxed text-slate-500">
+              {bootstrapError.status > 0 ? `HTTP ${bootstrapError.status} · ` : "Network · "}
+              {bootstrapError.message}
+            </p>
+          </main>
+          <BottomNav active="Today" />
+        </div>
+      </div>
+    );
+  }
+
+  if (seasonStartsOn) {
+    return (
+      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+          <SiteHeader />
+          <main className="flex flex-1 flex-col items-center justify-center px-5 pb-24 text-center">
+            <p className="font-display text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
+              Season accepted
+            </p>
+            <h1 className="mt-2 font-display text-[26px] font-extrabold leading-tight text-[#0b1b3a]">
+              Season 01 starts on {seasonStartsOn}
+            </h1>
+            <p className="mt-3 max-w-[320px] text-[14px] font-medium leading-relaxed text-slate-500">
+              Your first mission unlocks on the start date{profileName ? `, ${profileName}` : ""}.
+              Until then, everything stays saved exactly as you planned it.
+            </p>
+          </main>
+          <BottomNav active="Today" />
+        </div>
+      </div>
+    );
+  }
+
+  if (completedSeason) {
+    const stats = [
+      { label: "Eligible days", value: String(completedSeason.eligible_days) },
+      { label: "Missions finished", value: String(completedSeason.missions_finished) },
+      { label: "Fully fulfilled", value: String(completedSeason.fully_fulfilled) },
+      { label: "Validated commitments", value: String(completedSeason.validated_commitments) },
+    ];
+    return (
+      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+          <SiteHeader />
+          <main className="flex flex-1 flex-col px-5 pb-32 pt-8">
+            <p className="font-display text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
+              Season complete
+            </p>
+            <h1 className="mt-2 font-display text-[26px] font-extrabold leading-tight text-[#0b1b3a]">
+              {completedSeason.name}
+            </h1>
+            <p className="mt-2 text-[14px] font-medium leading-relaxed text-slate-500">
+              {completedSeason.activation_date} → {completedSeason.completion_date}
+              {profileName ? `. Well done, ${profileName}.` : "."}
+            </p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              {stats.map((s) => (
+                <div key={s.label} className="rounded-[18px] border-2 border-slate-200 bg-white p-4 shadow-[0_4px_14px_rgba(15,23,42,0.05)]">
+                  <p className="font-display text-[24px] font-extrabold tabular-nums text-[#102243]">{s.value}</p>
+                  <p className="mt-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-slate-400">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-center text-[12.5px] font-medium text-slate-400">
+              Partially fulfilled {completedSeason.partially_fulfilled} · Zero validated {completedSeason.zero_validated}
+            </p>
+            <p className="mt-6 rounded-[16px] border-2 border-[#c7dbff] bg-[#eef3ff] px-4 py-3 text-[13px] font-semibold leading-relaxed text-[#2456e6]">
+              Your next season is drafted from this plan. Review and edit it, then
+              accept to begin — exactly like Season 01.
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push("/onboarding")}
+              className="mt-6 min-h-[54px] w-full rounded-[15px] bg-gradient-to-r from-[#2f6fed] to-[#2456e6] font-display text-[15.5px] font-extrabold text-white shadow-[0_10px_22px_rgba(36,86,230,0.35)] active:scale-[0.99]"
+            >
+              Review next season
+            </button>
+          </main>
+          <BottomNav active="Today" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <SiteHeader />
+        <main className="flex-1 px-5 pb-32">
+          {protectedToday ? (
+            <div className="mt-4 flex items-start gap-3 rounded-[18px] border-2 border-[#8fd0a8] bg-gradient-to-br from-[#eefaf1] to-white p-3.5 shadow-[0_8px_22px_rgba(20,128,74,0.12)]">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border-2 border-white bg-[#dcf5e3] text-[18px] shadow-sm" aria-hidden>🛡️</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-[15px] font-extrabold leading-[1.3] text-[#12805c]">
+                  Protected today
+                </p>
+                <p className="mt-0.5 text-[12.5px] font-medium leading-[1.45] text-slate-500">
+                  Excused today.
+                  {isFinished
+                    ? "Today’s mission is finished — protection stays on record."
+                    : startedAt
+                      ? "Excused today — you may continue voluntarily."
+                      : <>No mandatory mission today. Voluntary learning can go in your{" "}
+                        <a href="/journal" className="font-bold text-[#2456e6] underline underline-offset-2">Journal</a>.
+                      </>}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Date / greeting / season — clock isolated in IstClock so ticks
+              don't re-render this whole page. */}
+          <IstClock name={profileName} />
+          <div className="mt-2 flex items-center gap-2.5">
+            <span className="text-[15px] font-semibold text-slate-500">Season 01</span>
+            <span className="day-pill-glow inline-flex items-center rounded-full bg-gradient-to-r from-[#2f6fed] to-[#7c4dff] px-3 py-[3px] font-display text-[12px] font-extrabold tracking-wide text-white ring-1 ring-white/60">
+              Day {seasonDay}
+            </span>
+          </div>
+
+          <hr className="mt-6 border-t-2 border-slate-200" />
+
+          {/* Mission summary */}
+          <section className="mt-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[19px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Today’s mission</h2>
+              <span className={`inline-flex items-center gap-1.5 rounded-full border-2 border-slate-200/70 px-3 py-1 text-[13px] font-semibold ${statePill.classes}`}>
+                {startedAt && !isFinished ? <span className="h-1.5 w-1.5 rounded-full bg-[#22a06b]" /> : null}
+                {statePill.label}
+              </span>
+            </div>
+
+            <div className="mt-4 flex items-stretch">
+              <div className="flex-1">
+                <p className="font-display text-[27px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.015em] text-[#0b1b3a]">{formatElapsed(plannedTotalMinutes)}</p>
+                <p className="mt-1.5 text-[10.5px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Planned effort</p>
+              </div>
+              <div className="mx-1 w-[2px] rounded bg-slate-200" aria-hidden />
+              <div className="flex-1 pl-4">
+                <p className="font-display text-[27px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.015em] text-[#0b1b3a]">
+                  {validatedCount}/{assigned}
+                </p>
+                <p className="mt-1.5 text-[10.5px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Commitments</p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center gap-3">
+              <div
+                role="progressbar"
+                aria-valuenow={assigned ? Math.round((validatedCount / assigned) * 100) : 0}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Daily commitment fulfilment"
+                className="h-[10px] flex-1 overflow-hidden rounded-full border border-slate-200 bg-[#dfe8f5]"
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#2f6fed] to-[#6d7cff] shadow-[0_0_8px_rgba(47,111,237,0.65)] transition-all duration-500"
+                  style={{ width: `${assigned ? (validatedCount / assigned) * 100 : 0}%` }}
+                />
+              </div>
+              <span className="whitespace-nowrap font-display text-[13px] font-bold tabular-nums text-slate-600">{percent} complete</span>
+            </div>
+            {outcome ? (
+              <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
+            ) : null}
+            {apiError ? (
+              <div role="alert" className="mt-3 flex items-center gap-3 rounded-xl border-2 border-red-200 bg-red-50 px-3.5 py-2.5">
+                <p className="flex-1 text-[13px] font-semibold text-red-700">{apiError}</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="min-h-[36px] shrink-0 rounded-lg border-2 border-red-200 bg-white px-3 font-display text-[12.5px] font-extrabold text-red-700"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+          </section>
+
+          {/* Commitments */}
+          <section className="mt-8">
+            <h2 className="font-display text-[19px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Daily commitments</h2>
+            <div className="mt-4 space-y-4">
+              {commitments.map((c) => {
+                const done = Boolean(validated[c.id]);
+                const failed = Boolean(failedIds[c.id]) && !done;
+                return (
+                  <article
+                    key={c.id}
+                    className="flex items-center gap-4 rounded-[18px] border-2 border-slate-200 bg-white px-5 py-5 shadow-[0_6px_18px_rgba(15,23,42,0.07)]"
+                  >
+                    <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[12px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
+                      {ICONS[c.id]()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-display text-[15px] font-extrabold leading-[1.3] tracking-[-0.01em] text-[#102243]">{c.title}</h3>
+                      {c.subtitle ? (
+                        <p className="mt-0.5 text-[12.5px] font-medium leading-[1.35] text-slate-500">{c.subtitle}</p>
+                      ) : null}
+                      {c.compulsory ? (
+                        <span className="mt-1.5 inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
+                          Compulsory
+                        </span>
+                      ) : null}
+                      {failed ? (
+                        <p className="mt-1 text-[12px] font-medium text-amber-600">
+                          Not validated · tap to retry
+                        </p>
+                      ) : null}
+                    </div>
+                    <span className="mr-1 shrink-0 font-display text-[15px] font-extrabold tabular-nums leading-[1.25] text-[#102243]">{c.durationLabel}</span>
+                    {startedAt ? (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={done}
+                        aria-label={done ? `${c.title} validated` : `Validate ${c.title}`}
+                        disabled={isFinished || done}
+                        onClick={() => openValidation(c.id)}
+                        className={
+                          done
+                            ? "grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#22a06b] text-white shadow-[0_2px_8px_rgba(34,160,107,0.45)]"
+                            : "h-7 w-7 shrink-0 rounded-lg border-[2.5px] border-slate-300 bg-white " +
+                              (!isFinished ? "cursor-pointer border-slate-400 active:border-[#2456e6]" : "cursor-not-allowed opacity-70")
+                        }
+                      >
+                        {done ? <CheckIcon className="h-4 w-4" /> : null}
+                      </button>
+                    ) : null}
+                    {done && startedAt && !isFinished ? (
+                      <button
+                        type="button"
+                        onClick={() => openAmendment(c.id)}
+                        className="shrink-0 font-display text-[12px] font-extrabold text-[#2456e6] underline underline-offset-2"
+                      >
+                        Amend
+                      </button>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+
+            {pendingRecon.length > 0 ? (
+              <section aria-label="Reconciliation needed" className="mt-5 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
+                <h3 className="font-display text-[16px] font-extrabold text-amber-900">Reconciliation needed</h3>
+                <p className="mt-1 text-[12.5px] font-medium leading-relaxed text-amber-800">
+                  A past day is unresolved, so the next Start stays blocked. Classify each
+                  incomplete commitment honestly — no responses are invented for you.
+                </p>
+                {pendingRecon.map((m) => (
+                  <div key={m.mission_id} className="mt-3 rounded-[14px] border border-amber-200 bg-white px-3.5 py-3">
+                    <p className="font-display text-[13px] font-extrabold text-[#102243]">{m.operational_date}</p>
+                    {m.assignments.filter((a) => a.status !== "validated").map((a) => (
+                      <label key={a.id} className="mt-2 flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-[13px] font-semibold text-slate-600">{a.campaign_title}</span>
+                        <select
+                          value={reconChoices[a.id] ?? "missed"}
+                          onChange={(e) => setReconChoices((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                          className="h-[40px] shrink-0 rounded-[10px] border-2 border-slate-300 bg-white px-2 text-[12.5px] font-bold text-[#102243]"
+                          aria-label={`Disposition for ${a.campaign_title}`}
+                        >
+                          <option value="missed">Missed (avoidable)</option>
+                          <option value="unrecorded">Unrecorded</option>
+                          <option value="excused">Legitimately excused</option>
+                        </select>
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => void reconcileOne(m)}
+                      className="mt-3 min-h-[44px] w-full rounded-[12px] bg-amber-500 font-display text-[13.5px] font-extrabold text-white active:scale-[0.99]"
+                    >
+                      Reconcile {m.operational_date}
+                    </button>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+
+            {!startedAt && !isFinished && backlogItems[0] && !backlogItems[0].deferrals.some((d) => d.date === todayDate) ? (
+              <section aria-label="Recovery deferral" className="mt-5 rounded-[18px] border-2 border-[#d7c6ff] bg-[#f5f0ff] px-4 py-3.5">
+                <p className="text-[13px] font-semibold leading-relaxed text-slate-600">
+                  <span className="font-display font-extrabold text-[#102243]">Recovery pending:</span> {backlogItems[0].campaign_title}
+                  {" "}will attach to today’s mission at Start (oldest first, one per day).
+                </p>
+                {showDefer ? (
+                  <div className="mt-2.5 flex gap-2">
+                    <input
+                      className="h-[46px] min-w-0 flex-1 rounded-[12px] border-2 border-slate-300 bg-white px-3 text-[13.5px] font-semibold text-[#102243] outline-none focus:border-[#2456e6]"
+                      value={deferReason}
+                      onChange={(e) => setDeferReason(e.target.value)}
+                      placeholder="Reason for deferring (required)"
+                      aria-label="Deferral reason"
+                    />
+                    <button type="button" onClick={() => void saveDeferral()} className="min-h-[46px] shrink-0 rounded-[12px] bg-[#6d3df5] px-4 font-display text-[13px] font-extrabold text-white">
+                      Defer
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setShowDefer(true)} className="mt-2 font-display text-[13px] font-extrabold text-[#6d3df5] underline underline-offset-2">
+                    Defer recovery to tomorrow
+                  </button>
+                )}
+              </section>
+            ) : null}
+
+            {/* Action slot */}
+            {protectedToday && !startedAt && !isFinished ? null : !startedAt && !isFinished ? (
+              <>
+                <p className="mt-5 text-center text-[13.5px] font-medium text-slate-500">
+                  Start your mission to validate commitments.
+                </p>
+                <button
+                  type="button"
+                  onClick={startMission}
+                  className="mt-3.5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4]"
+                >
+                  <PlayIcon />
+                  Start mission
+                </button>
+              </>
+            ) : isFinished ? (
+              <>
+                <button
+                  type="button"
+                  onClick={openReport}
+                  className="mt-6 flex h-14 w-full items-center justify-center rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4]"
+                >
+                  View Report
+                </button>
+                {confirmCompleteSeason ? (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => void completeSeasonNow()} className="min-h-[48px] flex-1 rounded-[13px] bg-amber-500 font-display text-[14px] font-extrabold text-white">
+                      Yes, complete season now
+                    </button>
+                    <button type="button" onClick={() => setConfirmCompleteSeason(false)} className="min-h-[48px] rounded-[13px] border-2 border-slate-300 bg-white px-4 font-display text-[14px] font-extrabold text-slate-600">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setConfirmCompleteSeason(true)} className="mt-3 min-h-[44px] w-full font-display text-[13px] font-extrabold text-slate-400 underline underline-offset-2">
+                    Complete season now
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="mt-6 rounded-2xl border-2 border-[#f5d78f] bg-[#fff8ea] px-4 py-4 text-center shadow-[0_4px_14px_rgba(217,164,65,0.18)]">
+                  <p className="text-[16px] font-extrabold text-[#0b1b3a]">🔥 Keep going, hero!</p>
+                  <p className="mt-1 text-[13px] text-slate-500">
+                    Started {startedAt ? istTimeLabel(new Date(startedAt)) : "—"} · Elapsed <ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} />
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openFinish}
+                  className={
+                    allValidated
+                      ? "mt-3.5 flex h-14 w-full items-center justify-center rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4]"
+                      : "mt-3.5 flex h-14 w-full items-center justify-center rounded-2xl border-[2.5px] border-[#2456e6] bg-white font-display text-[17px] font-extrabold text-[#2456e6] active:bg-[#eef3ff]"
+                  }
+                >
+                  Finish mission
+                </button>
+              </>
+            )}
+          </section>
+        </main>
+
+        <BottomNav active="Today" />
+
+        {/* Validation modal */}
+        {active ? (
+          <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#0b1b3a]/45 p-4" role="dialog" aria-modal="true" aria-label={`Validate ${active.title}`}>
+            <div className="modal-pop w-full max-w-[400px] rounded-[24px] border-2 border-slate-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-extrabold uppercase leading-[1.3] tracking-[0.09em] text-[#2456e6]">
+                    Validate commitment
+                  </p>
+                  <h3 className="mt-0.5 truncate font-display text-[19px] font-extrabold leading-[1.25] text-[#0b1b3a]">
+                    {active.title}
+                  </h3>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {!result ? (
+                    <span className="whitespace-nowrap rounded-full border-2 border-slate-200 bg-[#eef2f7] px-3 py-1 font-display text-[12px] font-extrabold tabular-nums text-slate-600">
+                      {step + 1} / 3
+                    </span>
+                  ) : null}
+                  <button type="button" aria-label="Close validation" onClick={closeValidation} className="grid h-9 w-9 place-items-center rounded-full text-slate-600 active:bg-slate-100">
+                    <XIcon />
+                  </button>
+                </div>
+              </div>
+
+              {amendMode && !result ? (
+                <label className="mt-4 block">
+                  <span className="block font-display text-[11px] font-extrabold uppercase tracking-[0.09em] text-slate-400">
+                    Amendment reason (required, saved with the correction)
+                  </span>
+                  <input
+                    className="mt-2 h-[48px] w-full rounded-[12px] border-2 border-slate-300 bg-[#f8fafc] px-3.5 text-[14px] font-semibold text-[#102243] outline-none focus:border-[#2456e6] focus:bg-white"
+                    value={amendReason}
+                    onChange={(e) => setAmendReason(e.target.value)}
+                    placeholder="e.g. marked Yes in error"
+                  />
+                </label>
+              ) : null}
+
+              {!result ? (
+                <>
+                  <div className="mt-5 rounded-2xl border-2 border-[#c7dbff] bg-[#eef3ff] px-4 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
+                    <p className="font-display text-[18px] font-bold leading-[1.4] text-[#12275a]">
+                      {active.questions[step]}
+                    </p>
+                    <div className="mt-3.5 flex gap-1.5" aria-hidden>
+                      {[0, 1, 2].map((i) => (
+                        <span key={i} className={`h-2.5 rounded-full transition-all duration-300 ${i <= step ? "w-7 bg-[#2456e6]" : "w-2.5 bg-[#c7dbff]"}`} />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    <button type="button" onClick={() => answer(false)} className="h-[52px] rounded-xl border-[2.5px] border-slate-300 bg-white font-display text-[16px] font-extrabold text-[#102243] active:border-slate-400 active:bg-slate-50">
+                      No
+                    </button>
+                    <button type="button" onClick={() => answer(true)} className="h-[52px] rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
+                      Yes
+                    </button>
+                  </div>
+                </>
+              ) : result.pass ? (
+                <>
+                  <div className="mt-4 flex items-start gap-3 rounded-xl bg-[#e8f7ee] p-4">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#22a06b] text-white"><CheckIcon /></span>
+                    <div>
+                      <p className="font-extrabold text-[#137547]">Validated</p>
+                      <p className="mt-0.5 text-[13px] text-slate-600">
+                        {result.yesCount} out of 3 Yes — commitment complete.
+                      </p>
+                    </div>
+                  </div>
+                  <button type="button" onClick={closeValidation} className="mt-5 h-12 w-full rounded-[10px] bg-[#2456e6] font-bold text-white active:bg-[#1e47c4]">
+                    Done
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="mt-4 flex items-start gap-3 rounded-xl bg-[#fdecec] p-4">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e5484d] text-white"><XIcon /></span>
+                    <div>
+                      <p className="font-extrabold text-[#b42318]">Not validated</p>
+                      <p className="mt-0.5 text-[13px] text-slate-600">
+                        Fewer than 2 Yes. You can retry this commitment.
+                      </p>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => { setResult(null); setStep(0); setAnswers([]); }} className="mt-5 h-12 w-full rounded-[10px] bg-[#2456e6] font-bold text-white active:bg-[#1e47c4]">
+                    Try again
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Finish review modal */}
+        {showFinish ? (
+          <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#0b1b3a]/45 p-3" role="dialog" aria-modal="true" aria-label="Finish mission review">
+            <div className="modal-pop w-full max-w-[360px] rounded-[20px] border-2 border-slate-200 bg-white p-4 shadow-2xl">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-extrabold uppercase leading-[1.3] tracking-[0.09em] text-[#2456e6]">
+                    Mission closure
+                  </p>
+                  <h3 className="mt-0.5 truncate font-display text-[17px] font-extrabold leading-[1.2] text-[#0b1b3a]">
+                    Finish mission
+                  </h3>
+                </div>
+                <button type="button" aria-label="Cancel finish" onClick={requestCloseTop} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-600 active:bg-slate-100">
+                  <XIcon />
+                </button>
+              </div>
+
+              <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#c7dbff] bg-[#eef3ff] px-3.5 py-3">
+                <span className="font-display text-[22px] font-extrabold tabular-nums leading-[1.1] text-[#12275a]">
+                  {validatedCount}/{assigned}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-extrabold leading-[1.3] text-[#12275a]">commitments validated</p>
+                  <p className="mt-0.5 text-[11.5px] font-medium leading-[1.35] text-slate-500">
+                    Review and confirm to finish today’s mission.
+                  </p>
+                </div>
+              </div>
+
+              <ul className="mt-3 space-y-2">
+                {COMMITMENTS.map((c) => {
+                  const v = validated[c.id];
+                  return (
+                    <li
+                      key={c.id}
+                      className={`flex items-center gap-2.5 rounded-lg border-2 px-2.5 py-2 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}
+                    >
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
+                        {ICONS[c.id]()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">
+                        {c.title}
+                      </span>
+                      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-[3px] text-[11px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
+                        {v ? <CheckIcon className="h-3 w-3" /> : null}
+                        {v ? `${v.yesCount}/3 Yes` : "Incomplete"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {!allValidated ? (
+                <div className="mt-3 flex items-start gap-2 rounded-lg border-2 border-[#f2c879] bg-[#fff6e8] px-3 py-2.5">
+                  <span className="mt-0.5 shrink-0 text-[13px] font-extrabold leading-[1.3] text-amber-600" aria-hidden>⚠</span>
+                  <p className="text-[12px] font-semibold leading-[1.4] text-amber-800">
+                    {incompleteText} Finish anyway?
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">4h 30m</p>
+                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Planned effort</p>
+                </div>
+                <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]"><ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} /></p>
+                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Time taken</p>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <p className="text-[12px] font-bold leading-[1.3] text-slate-600">
+                  Extra work <span className="font-semibold text-slate-400">(optional)</span>
+                </p>
+                <div className="mt-1.5 flex gap-1 rounded-xl border-2 border-slate-200 bg-slate-50 p-1" role="radiogroup" aria-label="Extra work">
+                  {(["not-indicated", "yes", "no"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={finishExtraWork === v}
+                      onClick={() => setFinishExtraWork(v)}
+                      className={
+                        finishExtraWork === v
+                          ? "flex-1 whitespace-nowrap rounded-lg bg-[#2456e6] px-1 py-2 font-display text-[12px] font-extrabold text-white shadow-[0_4px_12px_rgba(36,86,230,0.35)]"
+                          : "flex-1 whitespace-nowrap rounded-lg px-1 py-2 font-display text-[12px] font-extrabold text-slate-500 active:bg-white"
+                      }
+                    >
+                      {v === "not-indicated" ? "Not indicated" : v === "yes" ? "Yes" : "No"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button type="button" onClick={confirmFinish} className="mt-4 h-11 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
+                Confirm &amp; finish
+              </button>
+              <button type="button" onClick={requestCloseTop} className="mt-2 h-[42px] w-full rounded-xl border-2 border-slate-200 bg-white font-display text-[14px] font-extrabold text-[#2456e6] active:bg-slate-50">
+                Continue mission
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Report modal (local stand-in until backend reporting slice) */}
+        {showReport && isFinished ? (
+          <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#0b1b3a]/45 p-3" role="dialog" aria-modal="true" aria-label="Daily report">
+            <div className="modal-pop w-full max-w-[360px] rounded-[20px] border-2 border-slate-200 bg-white p-4 shadow-2xl">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-extrabold uppercase leading-[1.3] tracking-[0.09em] text-[#2456e6]">
+                    Today’s result
+                  </p>
+                  <h3 className="mt-0.5 truncate font-display text-[18px] font-extrabold leading-[1.2] text-[#0b1b3a]">
+                    Daily report
+                  </h3>
+                </div>
+                <button type="button" aria-label="Close report" onClick={requestCloseTop} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-600 active:bg-slate-100">
+                  <XIcon />
+                </button>
+              </div>
+
+              <div className={`mt-3 flex items-center justify-between gap-3 rounded-xl border-2 px-3.5 py-3 ${outcome === "Fully fulfilled" ? "border-[#8fd0a8] bg-[#eefaf1]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-[#fdecec]" : "border-[#f2c879] bg-[#fff6e8]"}`}>
+                <div className="min-w-0">
+                  <p className={`font-display text-[17px] font-extrabold leading-[1.25] ${outcome === "Fully fulfilled" ? "text-[#12805c]" : outcome === "Zero validated" ? "text-[#b42318]" : "text-amber-800"}`}>{outcome}</p>
+                  <p className="mt-0.5 text-[12px] font-semibold tabular-nums text-slate-500">{validatedCount}/{assigned} commitments</p>
+                </div>
+                <span className={`shrink-0 rounded-full border-2 px-3 py-1 font-display text-[15px] font-extrabold tabular-nums ${outcome === "Fully fulfilled" ? "border-[#9adbb5] bg-white text-[#12805c]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-white text-[#b42318]" : "border-[#f2c879] bg-white text-amber-700"}`}>{percent}</span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">4h 30m</p>
+                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Planned effort</p>
+                </div>
+                <div className="rounded-lg border-2 border-slate-200 bg-[#eef3ff] px-2 py-2.5 text-center">
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]"><ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} /></p>
+                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Time taken</p>
+                </div>
+              </div>
+
+              <dl className="mt-3.5 space-y-2 text-[13.5px] text-slate-500">
+                <div className="flex justify-between"><dt>Started</dt><dd className="font-bold tabular-nums text-[#102243]">{startedAt ? istTimeLabel(new Date(startedAt)) : "—"}</dd></div>
+                <div className="flex justify-between"><dt>Finished</dt><dd className="font-bold tabular-nums text-[#102243]">{istTimeLabel(new Date(finishedAt))}</dd></div>
+                <div className="flex justify-between"><dt>Extra work</dt><dd className="font-bold text-[#102243]">{extraWork === "not-indicated" ? "Not indicated" : extraWork === "yes" ? "Yes" : "No"}</dd></div>
+              </dl>
+
+              <ul className="mt-3.5 space-y-2 border-t-2 border-slate-100 pt-3.5">
+                {COMMITMENTS.map((c) => {
+                  const v = validated[c.id];
+                  return (
+                    <li key={c.id} className={`flex items-center gap-2.5 rounded-lg border-2 px-2.5 py-2 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}>
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
+                        {ICONS[c.id]()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">{c.title}</span>
+                      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-[3px] text-[11px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
+                        {v ? <CheckIcon className="h-3 w-3" /> : null}
+                        {v ? `${v.yesCount}/3 Yes` : "Incomplete"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <p className="mt-3.5 rounded-lg bg-[#eef2f7] px-3 py-2.5 text-[12px] leading-[1.45] text-slate-600">
+                <span className="font-bold text-[#102243]">Time taken</span> means clock time from start to finish. It is not study time.
+              </p>
+              <button type="button" onClick={requestCloseTop} className="mt-3.5 h-11 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
+                Done
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

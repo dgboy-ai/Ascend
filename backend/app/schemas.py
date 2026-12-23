@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, field_validator, model_validator
+
+
+class RegisterIn(BaseModel):
+    email: str
+    password: str
+    display_name: str = ""
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("invalid email")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def strong_enough(cls, v: str) -> str:
+        if len(v) < 10:
+            raise ValueError("password must be at least 10 characters")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def norm_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class OnboardingStepIn(BaseModel):
+    step: Literal["welcome", "roadmap", "season_review"]
+
+
+class DraftCampaignIn(BaseModel):
+    slug: str
+    mode: Literal["primary", "continuous", "accountability"] | None = None
+    planned_minutes: int | None = None
+    is_compulsory: bool | None = None
+
+
+class SeasonPlanIn(BaseModel):
+    """Editable season-plan fields. Valid only before acceptance (draft);
+    once the season is active these are locked."""
+
+    name: str | None = None
+    objectives: str | None = None
+    original_start_date: str | None = None
+    original_end_date: str | None = None
+    planned_eligible_days: int | None = None
+    campaigns: list[DraftCampaignIn] | None = None
+
+    @field_validator("original_start_date", "original_end_date")
+    @classmethod
+    def valid_dates(cls, v: str | None) -> str | None:
+        if v:
+            try:
+                from datetime import date as _date
+
+                _date.fromisoformat(v)
+            except ValueError:
+                raise ValueError("dates must be YYYY-MM-DD")
+        return v
+
+
+class ResetPasswordIn(BaseModel):
+    email: str
+    recovery_code: str
+    new_password: str
+
+    @field_validator("email")
+    @classmethod
+    def norm_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_enough(cls, v: str) -> str:
+        if len(v) < 10:
+            raise ValueError("password must be at least 10 characters")
+        return v
+
+
+class AttemptIn(BaseModel):
+    answers: list[bool]
+
+    @field_validator("answers")
+    @classmethod
+    def three_answers(cls, v: list[bool]) -> list[bool]:
+        if len(v) != 3:
+            raise ValueError("exactly three answers required")
+        return v
+
+
+ExtraWork = Literal[
+    "not_indicated", "additional_practice", "revision", "research", "other"
+]
+
+
+class FinishIn(BaseModel):
+    extra_work_status: ExtraWork = "not_indicated"
+    incomplete_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def confirm_incomplete(self) -> "FinishIn":
+        return self
+
+
+class ProfilePatch(BaseModel):
+    display_name: str | None = None
+    headline: str | None = None
+    program_name: str | None = None
+    institution: str | None = None
+    cgpa: str | None = None
+    graduation_year: int | None = None
+    semester: str | None = None
+    primary_language: str | None = None
+    career_targets: list[str] | None = None
+    about: str | None = None
+    links: dict | None = None
+    avatar_color: str | None = None
+
+
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class SettingsPatch(BaseModel):
+    timezone_name: str | None = None
+    quiet_start: str | None = None
+    quiet_end: str | None = None
+    notify_unstarted: bool | None = None
+    notify_unfinished: bool | None = None
+    notify_next_day: bool | None = None
+
+    @field_validator("quiet_start", "quiet_end")
+    @classmethod
+    def valid_hhmm(cls, v: str | None) -> str | None:
+        if v is not None and not HHMM.fullmatch(v):
+            raise ValueError("expected HH:MM 24h")
+        return v
+
+
+ReasonCategory = Literal["holiday", "examination", "assignment", "college"]
+
+
+class ProtectionActivateIn(BaseModel):
+    reason_category: ReasonCategory
+    reason_text: str | None = None
+
+
+class ProtectionRenewIn(BaseModel):
+    reason_category: ReasonCategory | None = None
+    reason_text: str
+
+    @field_validator("reason_text")
+    @classmethod
+    def reason_required(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("renewal requires a short reason")
+        return v.strip()
+
+
+class DispositionIn(BaseModel):
+    assignment_id: str
+    disposition: Literal["missed", "unrecorded", "excused"]
+
+
+class ReconcileIn(BaseModel):
+    dispositions: list[DispositionIn]
+
+
+class DeferIn(BaseModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def reason_required(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("deferral requires a reason")
+        return v.strip()
+
+
+class AmendmentIn(BaseModel):
+    answers: list[bool]
+    reason: str
+
+    @field_validator("answers")
+    @classmethod
+    def three_answers(cls, v: list[bool]) -> list[bool]:
+        if len(v) != 3:
+            raise ValueError("exactly three answers required")
+        return v
+
+    @field_validator("reason")
+    @classmethod
+    def reason_required(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("amendment requires a reason")
+        return v.strip()
+
+
+class ResetFreshIn(BaseModel):
+    password: str
+    confirm: str
+
+    @field_validator("confirm")
+    @classmethod
+    def confirm_reset(cls, v: str) -> str:
+        if v != "RESET":
+            raise ValueError("type RESET to confirm")
+        return v
+
+
+class JournalIn(BaseModel):
+    title: str = ""
+    body: str = ""
+    entry_date: str | None = None
+    tags: list[str] = []
+    bookmarked: bool = False
+
+
+class JournalPatch(BaseModel):
+    title: str | None = None
+    body: str | None = None
+    entry_date: str | None = None
+    tags: list[str] | None = None
+    bookmarked: bool | None = None
+
+
+class DraftPut(BaseModel):
+    content: dict
+
+
+def outcome_for(validated: int, total: int) -> str:
+    if total == 0:
+        return "zero_validated"
+    if validated == 0:
+        return "zero_validated"
+    if validated == total:
+        return "fully_fulfilled"
+    return "partially_fulfilled"

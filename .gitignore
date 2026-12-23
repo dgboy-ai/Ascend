@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+dist/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs & local artifacts
+*.log
+*.err
+.DS_Store
+Thumbs.db

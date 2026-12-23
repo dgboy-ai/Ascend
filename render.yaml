@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ascend-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ASCEND_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        syncValue: false
+      - key: ASCEND_COOKIE_SECURE
+        value: "true"
+      - key: ASCEND_CREATE_TABLES
+        value: "false"
+      - key: ASCEND_CORS_ORIGINS
+        syncValue: false

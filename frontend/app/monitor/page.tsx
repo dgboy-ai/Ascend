@@ -1,0 +1,503 @@
+"use client";
+
+/*
+ * Page 3 — Monitor. Fully wired to backend read models:
+ * /metrics/overview (streaks), /history/missions, /reports,
+ * /reconciliation/pending, /protection/history, /backlog.
+ * Definitions: docs/METRICS.md. Rules: docs/RULEBOOK.md (accountability, protection).
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import BottomNav from "@/components/BottomNav";
+import SiteHeader from "@/components/SiteHeader";
+import { useIstNow } from "@/components/IstClock";
+import {
+  ApiError,
+  getBacklog,
+  getMetricsOverview,
+  getMissionHistory,
+  getPendingReconciliation,
+  getProtectionHistory,
+  getReport,
+  getReports,
+  type BacklogItemPayload,
+  type MetricsOverview,
+  type MissionHistoryItem,
+  type PendingMission,
+  type ProtectionPayload,
+} from "@/lib/api";
+
+type TabId = "overview" | "activity" | "discipline";
+type ReportView = {
+  outcome: string;
+  elapsed_minutes: number;
+  extraWork?: string;
+  assignments: {
+    campaign_slug: string;
+    campaign_title?: string;
+    status: string;
+    attempts: number;
+    failed_attempts?: number;
+    planned_minutes?: number | null;
+  }[];
+};
+
+function istDateKey(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+function addDaysKey(key: string, delta: number): string {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+function prettyDate(key: string): string {
+  return new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}
+function minutesLabel(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return "—";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+function outcomeLabel(mission: MissionHistoryItem): string {
+  if (mission.covered_by_protection) return "Protected";
+  if (mission.state !== "finished") return mission.state === "in_progress" ? "In progress" : "Not started";
+  switch (mission.outcome) {
+    case "fully_fulfilled": return "Fully fulfilled";
+    case "partially_fulfilled": return "Partially fulfilled";
+    case "zero_validated": return "Zero validated";
+    default: return "Finished";
+  }
+}
+function outcomeClasses(mission: MissionHistoryItem): string {
+  if (mission.covered_by_protection) return "bg-[#dcf5e3] text-[#12805c]";
+  if (mission.outcome === "fully_fulfilled") return "bg-[#dcf5e3] text-[#12805c]";
+  if (mission.outcome === "partially_fulfilled") return "bg-[#e8f0fe] text-[#2456e6]";
+  if (mission.outcome === "zero_validated") return "bg-[#fff1e0] text-[#b45309]";
+  return "bg-[#eef2f7] text-slate-500";
+}
+
+const cardCls = "rounded-[20px] border-2 border-slate-200 bg-white p-4 shadow-[0_4px_14px_rgba(15,23,42,0.05)]";
+
+export default function MonitorPage() {
+  const router = useRouter();
+  const now = useIstNow(30000);
+  const [tab, setTab] = useState<TabId>("overview");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [metrics, setMetrics] = useState<MetricsOverview | null>(null);
+  const [missions, setMissions] = useState<MissionHistoryItem[]>([]);
+  const [reports, setReports] = useState<{ id: string; outcome: string; elapsed_minutes: number; generated_at: string; payload: Record<string, unknown> }[]>([]);
+  const [pending, setPending] = useState<PendingMission[]>([]);
+  const [protections, setProtections] = useState<ProtectionPayload[]>([]);
+  const [backlog, setBacklog] = useState<BacklogItemPayload[]>([]);
+  const [infoModal, setInfoModal] = useState<"commitment" | "communication" | "protection" | null>(null);
+  const [reportModal, setReportModal] = useState<ReportView | null>(null);
+
+  const load = useCallback(async () => {
+    const results = await Promise.allSettled([
+      getMetricsOverview(),
+      getMissionHistory(90),
+      getReports(90),
+      getPendingReconciliation(),
+      getProtectionHistory(30),
+      getBacklog("outstanding", 50),
+    ]);
+    const [m, hist, reps, pend, prot, back] = results;
+    if (m.status === "fulfilled") setMetrics(m.value);
+    if (hist.status === "fulfilled") setMissions(hist.value.missions);
+    if (reps.status === "fulfilled") setReports(reps.value.reports);
+    if (pend.status === "fulfilled") setPending(pend.value.pending);
+    if (prot.status === "fulfilled") setProtections(prot.value.history);
+    if (back.status === "fulfilled") setBacklog(back.value.backlog);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (rejected) {
+      const err = rejected.reason;
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      else setError(err instanceof Error ? err.message : "Some Monitor data could not load.");
+    }
+    setLoading(false);
+  }, [router]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const todayKey = now ? istDateKey(now) : null;
+  const protectedDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of protections) for (const d of p.covered_dates) set.add(d);
+    return set;
+  }, [protections]);
+  const missionByDate = useMemo(() => {
+    const map = new Map<string, MissionHistoryItem>();
+    for (const m of missions) map.set(m.operational_date, m);
+    return map;
+  }, [missions]);
+  const last7 = useMemo(() => {
+    if (!todayKey) return [];
+    return Array.from({ length: 7 }, (_, i) => {
+      const key = addDaysKey(todayKey, i - 6);
+      return { key, mission: missionByDate.get(key) };
+    });
+  }, [todayKey, missionByDate]);
+
+  async function openReport(reportId: string | null, payloadReport?: { outcome: string; elapsed_minutes: number; payload: Record<string, unknown> }) {
+    try {
+      const data = payloadReport ?? (reportId ? (await getReport(reportId) as { outcome: string; elapsed_minutes: number; payload: Record<string, unknown> }) : null);
+      if (!data) return;
+      const p = data.payload as {
+        assignments?: ReportView["assignments"];
+        outcome?: string;
+        elapsed_minutes_actual?: number;
+        extra_work_status?: string;
+      };
+      setReportModal({
+        outcome: p.outcome ?? data.outcome,
+        elapsed_minutes: p.elapsed_minutes_actual ?? data.elapsed_minutes,
+        extraWork: p.extra_work_status,
+        assignments: p.assignments ?? [],
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load report.");
+    }
+  }
+
+  const season = metrics?.season ?? null;
+  const plannedDays = season?.planned_eligible_days ?? null;
+  const seasonProgress = plannedDays && metrics ? Math.min(1, metrics.season_day / plannedDays) : null;
+
+  return (
+    <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <SiteHeader />
+        <main className="flex-1 px-5 pb-32">
+          <div className="mt-5 flex items-end justify-between gap-3">
+            <div>
+              <h1 className="font-display text-[24px] font-extrabold leading-tight tracking-[-0.01em] text-[#0b1b3a]">Monitor</h1>
+              <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">
+                {todayKey ? prettyDate(todayKey) : ""} · your real record, from the server
+              </p>
+            </div>
+            {season ? (
+              <span className="day-pill-glow inline-flex shrink-0 items-center rounded-full bg-gradient-to-r from-[#2f6fed] to-[#7c4dff] px-3 py-[3px] font-display text-[12px] font-extrabold tracking-wide text-white ring-1 ring-white/60">
+                Day {metrics?.season_day ?? 0}
+              </span>
+            ) : null}
+          </div>
+
+          {error ? (
+            <p role="alert" className="mt-4 rounded-[14px] border-2 border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-semibold text-red-700">{error}</p>
+          ) : null}
+
+          <div className="mt-4 grid grid-cols-3 gap-1 rounded-[15px] border-2 border-slate-200 bg-[#eef2f7] p-1" role="tablist" aria-label="Monitor sections">
+            {(["overview", "activity", "discipline"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={`min-h-[42px] rounded-[11px] font-display text-[13.5px] font-extrabold capitalize transition ${
+                  tab === t ? "bg-gradient-to-r from-[#2f6fed] to-[#2456e6] text-white shadow" : "text-slate-600"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {loading ? (
+            <p className="py-12 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+          ) : tab === "overview" ? (
+            <>
+              <section className={`${cardCls} mt-4`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
+                      {season?.status === "completed" ? "Last season" : season?.status === "draft" ? "Next season draft" : "Active season"}
+                    </p>
+                    <p className="mt-1 truncate font-display text-[17px] font-extrabold text-[#102243]">{season?.name ?? "No season yet"}</p>
+                    <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">
+                      {season
+                        ? `${season.activation_date ?? "Starts when you accept"}${season.original_end_date ? ` → ${season.original_end_date}` : plannedDays ? ` · ${plannedDays} eligible days planned` : " · dates not finalized"}`
+                        : "Accept a season in onboarding to begin."}
+                    </p>
+                  </div>
+                  {!season ? (
+                    <Link href="/onboarding" className="shrink-0 rounded-[11px] bg-[#2456e6] px-3.5 py-2.5 font-display text-[12.5px] font-extrabold text-white">Start</Link>
+                  ) : null}
+                </div>
+                {seasonProgress !== null ? (
+                  <div className="mt-3 h-[10px] overflow-hidden rounded-full border border-slate-200 bg-[#dfe8f5]" role="progressbar" aria-valuenow={Math.round(seasonProgress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="h-full rounded-full bg-gradient-to-r from-[#2f6fed] to-[#6d7cff] transition-all duration-500" style={{ width: `${seasonProgress * 100}%` }} />
+                  </div>
+                ) : null}
+              </section>
+
+              {(pending.length > 0 || (metrics?.active_episodes.length ?? 0) > 0) ? (
+                <section className="mt-3 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
+                  <p className="font-display text-[14.5px] font-extrabold text-amber-900">Attention needed</p>
+                  {pending.length > 0 ? (
+                    <p className="mt-1 text-[13px] font-medium leading-relaxed text-amber-800">
+                      {pending.length} past mission{pending.length === 1 ? "" : "s"} still need{pending.length === 1 ? "s" : ""} reconciliation before the next Start.
+                      {" "}<Link href="/" className="font-extrabold text-[#2456e6] underline underline-offset-2">Open Today</Link>
+                    </p>
+                  ) : null}
+                  {(metrics?.active_episodes ?? []).map((ep) => (
+                    <p key={ep.id} className="mt-1 text-[13px] font-medium text-amber-800">
+                      Active episode: <span className="font-extrabold capitalize">{ep.trigger_type.replace(/_/g, " ")}</span>
+                      {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} fully fulfilled day(s)` : ""}
+                    </p>
+                  ))}
+                </section>
+              ) : null}
+
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <button type="button" onClick={() => setInfoModal("commitment")} className="rounded-[18px] border-2 border-[#f5d9a8] bg-gradient-to-br from-[#fff6e8] to-white p-4 text-left shadow-[0_8px_20px_rgba(217,164,65,0.14)] active:scale-[0.98]">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#ea580c]">Commitment streak</span>
+                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{metrics?.commitment_streak.current ?? 0}</span>
+                  <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
+                    days{metrics?.commitment_streak.last_date ? ` · last ${metrics.commitment_streak.last_date}` : ""}
+                  </span>
+                </button>
+                <button type="button" onClick={() => setInfoModal("communication")} className="rounded-[18px] border-2 border-[#9adbb5] bg-gradient-to-br from-[#eefaf1] to-white p-4 text-left shadow-[0_8px_20px_rgba(20,128,74,0.12)] active:scale-[0.98]">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#12805c]">Communication streak</span>
+                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{metrics?.communication_streak.current ?? 0}</span>
+                  <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
+                    days{metrics?.communication_streak.last_date ? ` · last ${metrics.communication_streak.last_date}` : ""}
+                  </span>
+                </button>
+              </div>
+
+              <section className={`${cardCls} mt-3`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Last 7 days</h2>
+                  <button type="button" onClick={() => setTab("activity")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">View All</button>
+                </div>
+                <div className="mt-3 grid grid-cols-7 gap-1.5">
+                  {last7.map(({ key, mission }) => {
+                    const isProtected = protectedDates.has(key);
+                    const label = isProtected ? "Protected" : mission ? outcomeLabel(mission) : "No mission";
+                    const dot = isProtected
+                      ? "bg-[#12805c] text-white"
+                      : mission?.outcome === "fully_fulfilled"
+                        ? "bg-[#1faa59] text-white"
+                        : mission?.outcome === "partially_fulfilled"
+                          ? "bg-[#2f6df6] text-white"
+                          : mission?.state === "finished"
+                            ? "bg-[#f59e0b] text-white"
+                            : mission
+                              ? "bg-[#eef2f7] text-slate-500 border-2 border-slate-300"
+                              : "bg-[#eef2f7] text-slate-400";
+                    return (
+                      <div key={key} className="flex flex-col items-center gap-1" title={`${key} · ${label}`}>
+                        <span className={`grid h-9 w-9 place-items-center rounded-full font-display text-[12px] font-extrabold tabular-nums ${dot}`}>
+                          {key === todayKey ? "•" : new Date(`${key}T12:00:00Z`).getUTCDate()}
+                        </span>
+                        <span className="text-[9.5px] font-bold uppercase text-slate-400">
+                          {new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "narrow", timeZone: "Asia/Kolkata" })}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2.5 text-[11.5px] font-medium text-slate-400">Today’s dot stays open until the mission finishes. Protected days pause streaks.</p>
+              </section>
+            </>
+          ) : tab === "activity" ? (
+            <>
+              <h2 className="mt-5 font-display text-[17px] font-extrabold text-[#0b1b3a]">Mission History</h2>
+              <div className="mt-3 space-y-2.5">
+                {missions.length === 0 ? (
+                  <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No missions yet.</p>
+                ) : (
+                  missions.map((m) => (
+                    <button
+                      key={m.mission_id}
+                      type="button"
+                      disabled={!m.report_id}
+                      onClick={() => void openReport(m.report_id)}
+                      className="cv-auto flex w-full items-center gap-3 rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 text-left shadow-[0_4px_14px_rgba(15,23,42,0.05)] disabled:opacity-80"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-display text-[14px] font-extrabold text-[#102243]">{prettyDate(m.operational_date)}</span>
+                        <span className="mt-0.5 block text-[12px] font-medium text-slate-500">
+                          {m.validated_count}/{m.assignment_count} validated · {minutesLabel(m.elapsed_minutes)} elapsed
+                          {m.reconciled ? " · reconciled" : ""}
+                        </span>
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${outcomeClasses(m)}`}>{outcomeLabel(m)}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+
+              <h2 className="mt-7 font-display text-[17px] font-extrabold text-[#0b1b3a]">Daily Reports</h2>
+              <div className="mt-3 space-y-2.5">
+                {reports.length === 0 ? (
+                  <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No reports yet — finish a mission to generate one.</p>
+                ) : (
+                  reports.map((r) => {
+                    const date = String((r.payload as { operational_date?: string }).operational_date ?? r.generated_at?.slice(0, 10) ?? "");
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => void openReport(null, r)}
+                        className="cv-auto flex w-full items-center gap-3 rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 text-left shadow-[0_4px_14px_rgba(15,23,42,0.05)]"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-display text-[14px] font-extrabold text-[#102243]">{date ? prettyDate(date) : "Daily report"}</span>
+                          <span className="mt-0.5 block text-[12px] font-medium text-slate-500">{minutesLabel(r.elapsed_minutes)} elapsed</span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[#e8f0fe] px-2.5 py-1 text-[11px] font-extrabold text-[#2456e6]">
+                          {r.outcome === "fully_fulfilled" ? "Fully" : r.outcome === "partially_fulfilled" ? "Partial" : "Zero"}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <section className={`${cardCls} mt-4`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Accountability</h2>
+                  <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11px] font-extrabold text-slate-500">
+                    {metrics?.confirmed_avoidable_dates.length ?? 0} avoidable day(s)
+                  </span>
+                </div>
+                {(metrics?.active_episodes ?? []).length === 0 ? (
+                  <p className="mt-2 text-[13px] font-medium leading-relaxed text-slate-500">No active episodes. When they trigger, they appear here with exactly how to restore.</p>
+                ) : (
+                  (metrics?.active_episodes ?? []).map((ep) => (
+                    <p key={ep.id} className="mt-2 rounded-[12px] border-2 border-[#f2c879] bg-[#fff9ec] px-3 py-2.5 text-[13px] font-semibold text-amber-800">
+                      <span className="capitalize">{ep.trigger_type.replace(/_/g, " ")}</span>
+                      {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s).` : ""}
+                    </p>
+                  ))
+                )}
+                {pending.length > 0 ? (
+                  <p className="mt-2.5 text-[13px] font-medium text-slate-500">
+                    {pending.length} mission(s) awaiting reconciliation.{" "}
+                    <Link href="/" className="font-extrabold text-[#2456e6] underline underline-offset-2">Reconcile on Today</Link>
+                  </p>
+                ) : null}
+              </section>
+
+              <section className={`${cardCls} mt-3`}>
+                <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Backlog</h2>
+                {backlog.length === 0 ? (
+                  <p className="mt-2 text-[13px] font-medium text-slate-500">No outstanding commitments. Incomplete days land here and clear when their recovery is validated.</p>
+                ) : (
+                  <ul className="mt-2.5 space-y-2">
+                    {backlog.map((item) => (
+                      <li key={item.id} className="flex items-center justify-between gap-2 rounded-[12px] border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+                        <span className="min-w-0">
+                          <span className="block truncate font-display text-[13.5px] font-extrabold text-[#102243]">{item.campaign_title}</span>
+                          <span className="block text-[11.5px] font-medium text-slate-400">
+                            since {item.created_at ? prettyDate(item.created_at.slice(0, 10)) : "—"}
+                            {item.deferrals.length > 0 ? ` · deferred ×${item.deferrals.length}` : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[#f1eafe] px-2.5 py-1 text-[11px] font-extrabold text-[#6d3df5]">Recovery</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className={`${cardCls} mt-3`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Protected Time</h2>
+                  <button type="button" onClick={() => setInfoModal("protection")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">How it works</button>
+                </div>
+                {protections.length === 0 ? (
+                  <p className="mt-2 text-[13px] font-medium text-slate-500">No protected days recorded. Activate protection from Settings when exams or college need the day.</p>
+                ) : (
+                  <ul className="mt-2.5 space-y-2">
+                    {protections.slice(0, 8).map((p) => (
+                      <li key={p.id} className="flex items-center justify-between gap-2 rounded-[12px] border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+                        <span className="min-w-0">
+                          <span className="block truncate font-display text-[13.5px] font-extrabold capitalize text-[#102243]">{p.reason_category}</span>
+                          <span className="block text-[11.5px] font-medium text-slate-400">{p.covered_dates.join(", ")}</span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-[#dcf5e3] px-2.5 py-1 text-[11px] font-extrabold text-[#12805c]">{p.deactivated_by ?? "Active"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
+        </main>
+        <BottomNav active="Monitor" />
+
+        {infoModal ? (
+          <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#0b1b3a]/45 p-3 sm:items-center" role="dialog" aria-modal="true" onClick={() => setInfoModal(null)}>
+            <div className="max-h-[80dvh] w-full max-w-[430px] overflow-y-auto rounded-[22px] border-2 border-slate-200 bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="font-display text-[18px] font-extrabold text-[#0b1b3a]">
+                  {infoModal === "commitment" ? "Commitment streak" : infoModal === "communication" ? "Communication streak" : "Protected Time"}
+                </h2>
+                <button type="button" aria-label="Close" onClick={() => setInfoModal(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-slate-200 bg-white text-slate-500">✕</button>
+              </div>
+              <p className="mt-2.5 text-[13.5px] font-medium leading-relaxed text-slate-600">
+                {infoModal === "commitment" &&
+                  "Consecutive eligible days ending with a fully fulfilled mission. Protected and non-working days pause the streak instead of breaking it. An unfinished today doesn’t break it yet — an unresolved past day does, until reconciled."}
+                {infoModal === "communication" &&
+                  "Consecutive eligible days with the compulsory Communication commitment validated (2 of 3 spoken-practice answers). Same pause rules as the commitment streak."}
+                {infoModal === "protection" &&
+                  "One operational date excused by you (holiday, examination, assignment, college). It pauses streaks and the season counter, shifts the season deadline, and never counts as a failure. Activate it from Settings before the day begins."}
+              </p>
+              <p className="mt-3 rounded-[12px] bg-[#eef2f7] px-3 py-2.5 font-display text-[13px] font-extrabold text-[#102243]">
+                {infoModal === "commitment" && `Current: ${metrics?.commitment_streak.current ?? 0} day(s)`}
+                {infoModal === "communication" && `Current: ${metrics?.communication_streak.current ?? 0} day(s)`}
+                {infoModal === "protection" && `${protections.length} protected interval(s) on record`}
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        {reportModal ? (
+          <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#0b1b3a]/45 p-3 sm:items-center" role="dialog" aria-modal="true" onClick={() => setReportModal(null)}>
+            <div className="max-h-[82dvh] w-full max-w-[430px] overflow-y-auto rounded-[22px] border-2 border-slate-200 bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[11px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">Daily report</p>
+                  <h2 className="mt-1 font-display text-[20px] font-extrabold capitalize text-[#0b1b3a]">{reportModal.outcome.replace(/_/g, " ")}</h2>
+                </div>
+                <button type="button" aria-label="Close report" onClick={() => setReportModal(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-slate-200 bg-white text-slate-500">✕</button>
+              </div>
+              <dl className="mt-4 space-y-2 text-[13.5px]">
+                <div className="flex justify-between"><dt className="font-semibold text-slate-500">Time taken</dt><dd className="font-display font-extrabold tabular-nums text-[#102243]">{minutesLabel(reportModal.elapsed_minutes)}</dd></div>
+                <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra work</dt><dd className="font-display font-extrabold capitalize text-[#102243]">{(reportModal.extraWork ?? "not indicated").replace(/_/g, " ")}</dd></div>
+              </dl>
+              <ul className="mt-4 space-y-2">
+                {reportModal.assignments.map((a) => (
+                  <li key={a.campaign_slug} className="flex items-center justify-between gap-2 rounded-[12px] border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block truncate font-display text-[13.5px] font-extrabold text-[#102243]">{a.campaign_title ?? a.campaign_slug}</span>
+                      <span className="block text-[11.5px] font-medium text-slate-400">{a.attempts} attempt(s){a.failed_attempts ? ` · ${a.failed_attempts} failed` : ""}</span>
+                    </span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${a.status === "validated" ? "bg-[#dcf5e3] text-[#12805c]" : "bg-[#fff1e0] text-[#b45309]"}`}>
+                      {a.status === "validated" ? "Validated" : "Not validated"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-[11.5px] font-medium italic leading-relaxed text-slate-400">“Time taken” means clock time from start to finish. Reports are immutable once generated.</p>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

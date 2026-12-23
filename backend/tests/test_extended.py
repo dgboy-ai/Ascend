@@ -1,0 +1,320 @@
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app import models, services
+from app.config import Settings
+from app.main import create_app
+
+MUT = {"X-Ascend-CSRF": "1"}
+PW = "correct-horse-1"
+
+
+@pytest.fixture()
+def client(tmp_path):
+    url = f"sqlite:///{tmp_path / 'test.db'}"
+    settings = Settings(database_url=url, secret_key="test-secret", cookie_secure=False)
+    app = create_app(settings)
+    with TestClient(app) as c:
+        c.app_ref = app  # type: ignore[attr-defined]
+        yield c
+
+
+def register(client):
+    r = client.post("/auth/register-owner",
+                    json={"email": "owner@example.com", "password": PW,
+                          "display_name": "Test Owner"}, headers=MUT)
+    assert r.status_code == 201, r.text
+    accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
+    assert accepted.status_code == 200, accepted.text
+    return r.json()
+
+
+def db_of(client):
+    return client.app_ref.state.session_factory()  # type: ignore[attr-defined]
+
+
+def validate(client, assignment_id, answers=(True, True, False)):
+    r = client.post(f"/today/campaigns/{assignment_id}/validation-attempts",
+                    json={"answers": list(answers)}, headers=MUT)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_profile_and_settings(client):
+    register(client)
+    profile = client.get("/profile")
+    assert profile.status_code == 200
+    assert profile.json()["display_name"] == "Test Owner"
+
+    patched = client.patch("/profile", json={
+        "headline": "Builder", "cgpa": "8.7", "graduation_year": 2028,
+        "career_targets": ["AI Engineer"], "links": {"github": "https://github.com/x"}},
+        headers=MUT)
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["headline"] == "Builder"
+    assert patched.json()["graduation_year"] == 2028
+
+    bad_quiet = client.patch("/settings", json={"quiet_start": "25:00"}, headers=MUT)
+    assert bad_quiet.status_code == 422
+    bad_tz = client.patch("/settings", json={"timezone_name": "Mars/Olympus"}, headers=MUT)
+    assert bad_tz.status_code == 422
+
+    ok = client.patch("/settings", json={"quiet_start": "23:00", "quiet_end": "07:00"}, headers=MUT)
+    assert ok.status_code == 200
+    assert ok.json()["quiet_start"] == "23:00"
+
+
+def test_protection_lifecycle(client):
+    register(client)
+    today = services.today_ist()
+
+    activated = client.post("/protection/activate",
+                            json={"reason_category": "holiday"}, headers=MUT)
+    assert activated.status_code == 201, activated.text
+    assert activated.json()["covered_dates"] == [today.isoformat()]
+
+    again = client.post("/protection/activate",
+                        json={"reason_category": "holiday"}, headers=MUT)
+    assert again.status_code == 409
+
+    start = client.post("/today/start", json={}, headers=MUT)
+    assert start.status_code == 409  # protected date cannot start
+
+    renewed = client.post("/protection/renew",
+                          json={"reason_category": "examination", "reason_text": "semester exams"},
+                          headers=MUT)
+    assert renewed.status_code == 201, renewed.text
+    assert renewed.json()["covered_dates"] == [(today + timedelta(days=1)).isoformat()]
+
+    history = client.get("/protection/history")
+    assert history.status_code == 200
+    assert len(history.json()["history"]) == 2
+
+    deactivated = client.post("/protection/deactivate", json=None, headers=MUT)
+    assert deactivated.status_code == 200
+    assert deactivated.json()["deactivated_by"] == "manual"
+
+
+def test_journal_crud_and_draft(client):
+    register(client)
+    created = client.post("/journal", json={
+        "title": "Day one", "body": "Built the backend.", "tags": ["work"],
+        "entry_date": "2026-12-20"}, headers=MUT)
+    assert created.status_code == 201, created.text
+    entry_id = created.json()["id"]
+
+    listed = client.get("/journal", params={"search": "backend"})
+    assert len(listed.json()["entries"]) == 1
+    none_found = client.get("/journal", params={"search": "absent"})
+    assert none_found.json()["entries"] == []
+
+    patched = client.patch(f"/journal/{entry_id}", json={"bookmarked": True}, headers=MUT)
+    assert patched.json()["bookmarked"] is True
+    bookmarked = client.get("/journal", params={"bookmarked": True})
+    assert len(bookmarked.json()["entries"]) == 1
+
+    draft = client.put("/journal/draft", json={"content": {"title": "Drafty"}}, headers=MUT)
+    assert draft.status_code == 200
+    fetched = client.get("/journal/draft")
+    assert fetched.json()["content"]["title"] == "Drafty"  # /journal/draft not shadowed by {id}
+    assert client.delete("/journal/draft", headers=MUT).status_code == 204
+    assert client.get("/journal/draft").json()["content"] == {}
+
+    assert client.delete(f"/journal/{entry_id}", headers=MUT).status_code == 204
+    assert client.get(f"/journal/{entry_id}").status_code == 404
+
+
+def _finish_day_with_only_first_validated(client):
+    today = client.get("/today").json()
+    assert client.post("/today/start", json={}, headers=MUT).status_code == 200
+    validate(client, today["assignments"][0]["id"])
+    fin = client.post("/today/finish", json={"incomplete_confirmed": True}, headers=MUT)
+    assert fin.status_code == 201, fin.text
+    return today
+
+
+def _move_today_mission_to_yesterday(client):
+    db = db_of(client)
+    try:
+        mission = db.scalars(select(models.Mission)).first()
+        od = db.get(models.OperationalDay, mission.operational_day_id)
+        od.operational_date = od.operational_date - timedelta(days=1)
+        db.commit()
+        return mission.id, od.operational_date
+    finally:
+        db.close()
+
+
+def test_reconciliation_recovery_and_escalation(client):
+    register(client)
+    _finish_day_with_only_first_validated(client)
+    mission_id, yesterday = _move_today_mission_to_yesterday(client)
+
+    # Next Start is gated until the past mission is reconciled.
+    blocked = client.post("/today/start", json={}, headers=MUT)
+    assert blocked.status_code == 409, blocked.text
+
+    pending = client.get("/reconciliation/pending")
+    assert pending.status_code == 200
+    assert len(pending.json()["pending"]) == 1
+
+    today = client.get("/today").json()
+    incomplete = [a for a in today["assignments"]]  # today's fresh mission; use DB for yesterday's ids
+    db = db_of(client)
+    try:
+        assignments = db.scalars(select(models.MissionAssignment).where(
+            models.MissionAssignment.mission_id == mission_id)).all()
+        dispositions = [
+            {"assignment_id": str(a.id), "disposition": "missed"}
+            for a in assignments if a.validation_state != "validated"
+        ]
+    finally:
+        db.close()
+    assert len(dispositions) == 2
+
+    rec = client.post(f"/reconciliation/{mission_id}",
+                      json={"dispositions": dispositions}, headers=MUT)
+    assert rec.status_code == 200, rec.text
+    triggers = {e["trigger_type"] for e in rec.json()["active_episodes"]}
+    assert "warning" in triggers  # E3 first avoidable failure
+    assert "accountability" in triggers  # E4 two same-date avoidable failures
+
+    # Recovery assignment attaches at Start (oldest backlog: AI before Communication).
+    started = client.post("/today/start", json={}, headers=MUT)
+    assert started.status_code == 200, started.text
+    recovery = [a for a in started.json()["assignments"] if a["assignment_kind"] == "recovery"]
+    assert len(recovery) == 1
+    assert recovery[0]["campaign_slug"] == "ai-engineering"
+    assert started.json()["assignment_count"] == 4
+
+    # Validate everything and finish fully: clears the recovery backlog item and
+    # restores Warning (1 consecutive fully fulfilled) but not Accountability (needs 2).
+    for a in started.json()["assignments"]:
+        if a["status"] != "validated":
+            validate(client, a["id"])
+    fin = client.post("/today/finish", json={"incomplete_confirmed": True}, headers=MUT)
+    assert fin.status_code == 201, fin.text
+    assert fin.json()["outcome"] == "fully_fulfilled"
+
+    status = client.get("/accountability/status").json()
+    active = {e["trigger_type"] for e in status["active_episodes"]}
+    assert "warning" not in active
+    assert "accountability" in active
+
+    db = db_of(client)
+    try:
+        cleared = [b for b in db.scalars(select(models.BacklogItem)).all() if b.state == "cleared"]
+        assert len(cleared) == 1
+        assert cleared[0].campaign_slug == "ai-engineering"
+    finally:
+        db.close()
+
+
+def test_recovery_deferral_before_start(client):
+    register(client)
+    _finish_day_with_only_first_validated(client)
+    mission_id, _ = _move_today_mission_to_yesterday(client)
+    db = db_of(client)
+    try:
+        assignments = db.scalars(select(models.MissionAssignment).where(
+            models.MissionAssignment.mission_id == mission_id)).all()
+        dispositions = [
+            {"assignment_id": str(a.id), "disposition": "excused"}
+            for a in assignments if a.validation_state != "validated"
+        ]
+    finally:
+        db.close()
+    # Excuse day 1 so no backlog is outstanding from it; create backlog via day-2 style flow instead:
+    rec = client.post(f"/reconciliation/{mission_id}",
+                      json={"dispositions": dispositions}, headers=MUT)
+    assert rec.status_code == 200, rec.text
+    # Excused items are dismissed, so deferral has nothing outstanding here.
+    defer = client.post("/today/recovery/defer", json={"reason": "heavy day"}, headers=MUT)
+    assert defer.status_code == 404
+
+
+def test_worker_reminders_and_expiry(client):
+    from app import worker
+
+    register(client)
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        today = services.today_ist()
+        worker.materialize_user_day(db, user, today)
+        notes = db.scalars(select(models.Notification)).all()
+        assert {n.kind for n in notes} == {"unstarted_reminder", "unfinished_reminder"}
+        assert all(n.state == "pending" for n in notes)
+
+        at_10 = services._ist_midnight_utc(today) + timedelta(hours=10)
+        delivered = []
+        counts = worker.process_due_notifications(db, at_10, lambda p: delivered.append(p) or True)
+        assert counts["delivered"] == 1  # only the 09:00 unstarted reminder is due
+        assert delivered[0]["kind"] == "unstarted_reminder"
+
+        # Start the mission, then the 20:00 unfinished reminder becomes relevant.
+        mission = db.scalars(select(models.Mission)).first()
+        mission.state = "in_progress"
+        db.flush()
+        at_21 = services._ist_midnight_utc(today) + timedelta(hours=21)
+        counts2 = worker.process_due_notifications(db, at_21, lambda p: True)
+        assert counts2["delivered"] == 1
+
+        # Quiet-hours suppression for a freshly materialised future date.
+        row = services.get_settings_row(db, user.id)
+        row.quiet_start, row.quiet_end = "08:00", "10:00"
+        db.flush()
+        worker.materialize_user_day(db, user, today + timedelta(days=1))
+        future = [n for n in db.scalars(select(models.Notification)).all()
+                  if n.operational_date == today + timedelta(days=1)]
+        by_kind = {n.kind: n.state for n in future}
+        assert by_kind["unstarted_reminder"] == "suppressed"  # 09:00 inside 08:00–10:00
+        assert by_kind["unfinished_reminder"] == "pending"
+    finally:
+        db.close()
+
+
+def test_checkpoint_episode_from_seeded_history(client):
+    register(client)
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_active_season(db, user, services.today_ist())
+        base = services.today_ist() - timedelta(days=2)
+        season.activation_date = base  # eligible window covers the seeded run
+        db.flush()
+        for offset in range(3):
+            day = base + timedelta(days=offset)
+            od = db.scalar(select(models.OperationalDay).where(
+                models.OperationalDay.user_id == user.id,
+                models.OperationalDay.operational_date == day,
+                models.OperationalDay.season_id == season.id))
+            if od is None:
+                od = models.OperationalDay(user_id=user.id, operational_date=day,
+                                           season_id=season.id, day_kind="eligible",
+                                           classification_status="eligible")
+                db.add(od)
+                db.flush()
+            mission = db.scalar(select(models.Mission).where(
+                models.Mission.operational_day_id == od.id))
+            if mission is None:
+                mission = models.Mission(operational_day_id=od.id, user_id=user.id,
+                                         season_id=season.id, state="finished")
+                db.add(mission)
+                db.flush()
+            else:
+                mission.state = "finished"
+                db.flush()
+            db.add(models.FailureEvent(mission_id=mission.id, assignment_id=None,
+                                       cause_classification="avoidable", status="confirmed",
+                                       occurred_date=day))
+        db.flush()
+        created = services.evaluate_episodes(db, user.id)
+        assert "checkpoint_recovery" in created
+        assert "warning" in created
+        assert "accountability" in created
+    finally:
+        db.close()
