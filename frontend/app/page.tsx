@@ -30,6 +30,7 @@ import {
   type BacklogItemPayload,
   type CompletedSeason,
   type PendingMission,
+  type TodayAssignment,
   type TodayPayload,
 } from "@/lib/api";
 
@@ -251,6 +252,7 @@ export default function TodayPage() {
   const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [apiAssignmentIds, setApiAssignmentIds] = useState<Record<string, string>>({});
+  const [apiAssignments, setApiAssignments] = useState<TodayAssignment[]>([]);
   const [apiCovered, setApiCovered] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -301,13 +303,13 @@ export default function TodayPage() {
         else if (a.failed_attempts > 0) nextFailed["recovery"] = true;
         continue;
       }
-      const cid = COMMITMENT_BY_SLUG[a.campaign_slug];
-      if (!cid) continue;
-      ids[cid] = a.id;
-      if (a.status === "validated") nextValidated[cid] = { yesCount: a.pass_count };
-      else if (a.failed_attempts > 0) nextFailed[cid] = true;
+      const key = COMMITMENT_BY_SLUG[a.campaign_slug] ?? a.campaign_slug;
+      ids[key] = a.id;
+      if (a.status === "validated") nextValidated[key] = { yesCount: a.pass_count };
+      else if (a.failed_attempts > 0) nextFailed[key] = true;
     }
     setApiAssignmentIds(ids);
+    setApiAssignments(payload.assignments);
     setRecoveryCommitment(recovery);
     setValidated(nextValidated);
     setFailedIds(nextFailed);
@@ -484,7 +486,39 @@ export default function TodayPage() {
     }
   }
 
-  const commitments = recoveryCommitment ? [...COMMITMENTS, recoveryCommitment] : COMMITMENTS;
+  // Commitments are driven by the server assignment payload, not the static
+  // three: known slugs reuse their canonical definition (questions/icon),
+  // unknown slugs (future seasons) get a generic definition. Duration labels
+  // come from each assignment's planned minutes when present.
+  const coreCommitments: CommitmentDef[] = apiAssignments
+    .filter((a) => a.assignment_kind !== "recovery")
+    .map((a) => {
+      const cid = COMMITMENT_BY_SLUG[a.campaign_slug];
+      const base = cid ? COMMITMENTS.find((c) => c.id === cid) : undefined;
+      const durationLabel =
+        a.planned_minutes != null
+          ? a.planned_minutes % 60 === 0
+            ? `${a.planned_minutes / 60}h`
+            : formatElapsed(a.planned_minutes)
+          : (base?.durationLabel ?? "");
+      if (base) return { ...base, durationLabel };
+      return {
+        id: a.campaign_slug,
+        title: a.campaign_title,
+        durationLabel,
+        tint: "bg-[#e9f1fe]",
+        iconColor: "text-[#2f6df6]",
+        questions: [
+          "Did you write or document what you learned?",
+          "Did you practice it?",
+          "Did you revise it?",
+        ],
+      };
+    });
+  const commitments = [
+    ...(coreCommitments.length > 0 ? coreCommitments : COMMITMENTS),
+    ...(recoveryCommitment ? [recoveryCommitment] : []),
+  ];
   const assigned = commitments.length;
   const validatedCount = Object.keys(validated).length;
   const allValidated = validatedCount === assigned;
@@ -507,8 +541,7 @@ export default function TodayPage() {
       ? `${incompleteNames[0]} is incomplete.`
       : `${incompleteNames.slice(0, -1).join(", ")}${incompleteNames.length > 2 ? "," : ""} and ${incompleteNames[incompleteNames.length - 1]} are incomplete.`;
 
-  const active = COMMITMENTS.find((c) => c.id === activeId) ??
-    (recoveryCommitment && recoveryCommitment.id === activeId ? recoveryCommitment : null);
+  const active = commitments.find((c) => c.id === activeId) ?? null;
 
   // Browser/device Back handling: each modal layer pushes one history
   // sentinel; Back (popstate) dismisses the top layer instead of leaving.
