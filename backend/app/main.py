@@ -26,6 +26,7 @@ from .schemas import (
     JournalPatch,
     LoginIn,
     OnboardingStepIn,
+    PlanSaveIn,
     ProfilePatch,
     ProtectionActivateIn,
     ProtectionRenewIn,
@@ -392,6 +393,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             patch = body.model_dump(exclude_unset=True) if body is not None else None
             result = services.accept_season_onboarding(db, user, patch)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
+
+    @app.get("/onboarding/plan")
+    def onboarding_plan_get(user: models.User = Depends(current_user),
+                            db: Session = Depends(get_db)) -> dict:
+        """Future planned seasons (Seasons 02-07 presets, materialized once)."""
+        result = services.planned_seasons_payload(db, user)
+        db.commit()
+        return result
+
+    @app.put("/onboarding/plan")
+    def onboarding_plan_put(body: PlanSaveIn,
+                            user: models.User = Depends(current_user),
+                            db: Session = Depends(get_db),
+                            _: None = Depends(require_mutation_header)) -> dict:
+        """Atomically save planned-season edits. Dates must be sequential and
+        non-overlapping across the current and planned seasons."""
+        try:
+            result = services.save_planned_seasons(
+                db, user, [s.model_dump(exclude_unset=True) for s in body.seasons])
             db.commit()
             return result
         except services.ApiError as exc:

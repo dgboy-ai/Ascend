@@ -281,7 +281,7 @@ export default function MonitorPage() {
                   ) : null}
                   {(metrics?.active_episodes ?? []).map((ep) => (
                     <p key={ep.id} className="mt-1 text-[13px] font-medium text-amber-800">
-                      Active episode: <span className="font-extrabold capitalize">{ep.trigger_type.replace(/_/g, " ")}</span>
+                      Active episode: <span className="font-extrabold capitalize">{(ep.trigger_type ?? "").replace(/_/g, " ")}</span>
                       {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} fully fulfilled day(s)` : ""}
                     </p>
                   ))}
@@ -415,7 +415,7 @@ export default function MonitorPage() {
                 ) : (
                   (metrics?.active_episodes ?? []).map((ep) => (
                     <p key={ep.id} className="mt-2 rounded-[12px] border-2 border-[#f2c879] bg-[#fff9ec] px-3 py-2.5 text-[13px] font-semibold text-amber-800">
-                      <span className="capitalize">{ep.trigger_type.replace(/_/g, " ")}</span>
+                      <span className="capitalize">{(ep.trigger_type ?? "").replace(/_/g, " ")}</span>
                       {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s).` : ""}
                     </p>
                   ))

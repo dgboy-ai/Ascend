@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
-import { ApiError, getBootstrap, type CompletedSeason, type OnboardingSeason } from "@/lib/api";
+import { ApiError, getBootstrap, getPlan, type CompletedSeason, type OnboardingSeason } from "@/lib/api";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
 
 const BACKEND_TO_ROADMAP: Record<string, string> = {
@@ -40,10 +40,10 @@ function minutesLabel(minutes: number | null): string {
 export default function CampaignsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [season, setSeason] = useState<OnboardingSeason | null>(null);
   const [completed, setCompleted] = useState<CompletedSeason | null>(null);
   const [completedFlag, setCompletedFlag] = useState(false);
+  const [plannedSeasons, setPlannedSeasons] = useState<OnboardingSeason[]>([]);
   const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
 
   async function loadSeason() {
@@ -53,7 +53,8 @@ export default function CampaignsPage() {
       setCompleted(boot.completed_season ?? null);
       setCompletedFlag(Boolean(boot.onboarding?.completed));
       setLoadError(null);
-      setError(null);
+      const plan = await getPlan().catch(() => null);
+      if (plan) setPlannedSeasons(Array.isArray(plan.seasons) ? plan.seasons : []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else setLoadError(errorInfo(err, "Could not load your season."));
@@ -74,10 +75,6 @@ export default function CampaignsPage() {
 
   return (
     <SubPage title="Campaigns" subtitle="Your live season, from your approved plan">
-      {error ? (
-        <p role="alert" className="mt-4 rounded-[14px] border-2 border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-semibold text-red-700">{error}</p>
-      ) : null}
-
       {loading ? (
         <p className="py-12 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
       ) : loadError ? (
@@ -189,22 +186,60 @@ export default function CampaignsPage() {
             </p>
           </div>
 
-          <div className="mt-4 flex items-start gap-4 rounded-[20px] border-[2.5px] border-dashed border-slate-400 bg-white/80 p-5 shadow-[0_6px_18px_rgba(15,23,42,0.06)]">
-            <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] border-2 border-slate-300 bg-slate-100 text-slate-500">
-              <svg fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" className="h-5 w-5"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-            </span>
-            <div className="min-w-0">
-              <p className="font-display text-[16px] font-extrabold text-[#102243]">Future seasons</p>
-              <p className="mt-1 text-[13px] font-medium leading-relaxed text-slate-500">
-                Remaining roadmap campaigns enter through future approved seasons:
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {upcoming.map((c) => (
-                  <span key={c.id} className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11.5px] font-bold text-slate-500">{c.title}</span>
+          <div className="mt-4 rounded-[20px] border-2 border-dashed border-slate-400 bg-white/80 p-5 shadow-[0_6px_18px_rgba(15,23,42,0.06)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-display text-[16px] font-extrabold text-[#102243]">Future seasons</p>
+                <p className="mt-1 text-[13px] font-medium leading-relaxed text-slate-500">
+                  Planned seasons activate automatically on their start date (or right
+                  after the previous season completes when no date is set).
+                </p>
+              </div>
+              <Link
+                href="/planner"
+                className="shrink-0 rounded-[11px] bg-[#2456e6] px-3.5 py-2.5 font-display text-[12.5px] font-extrabold text-white"
+              >
+                Edit future seasons
+              </Link>
+            </div>
+            {plannedSeasons.length > 0 ? (
+              <div className="mt-3.5 space-y-2.5">
+                {plannedSeasons.map((s) => (
+                  <div key={s.id} className="rounded-[14px] border border-slate-200 bg-white px-3.5 py-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="font-display text-[14px] font-extrabold text-[#102243]">{s.name}</p>
+                      <p className="shrink-0 text-[11.5px] font-bold text-slate-400">
+                        {s.original_start_date && s.original_end_date
+                          ? `${s.original_start_date} → ${s.original_end_date}`
+                          : s.original_start_date
+                            ? `Starts ${s.original_start_date}`
+                            : "Dates not finalized"}
+                      </p>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {s.campaigns.map((c) => (
+                        <span key={c.slug} className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11px] font-bold text-slate-600">
+                          {c.title} · {c.mode}
+                          {c.planned_minutes != null ? ` · ${minutesLabel(c.planned_minutes)}` : ""}
+                          {c.is_compulsory ? " · compulsory" : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
-              <p className="mt-2.5 text-[12px] font-medium text-slate-400">Unlocks and dates are planned per season — nothing is scheduled here yet.</p>
-            </div>
+            ) : (
+              <>
+                <p className="mt-2 text-[13px] font-medium leading-relaxed text-slate-500">
+                  Remaining roadmap campaigns enter through future approved seasons:
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {upcoming.map((c) => (
+                    <span key={c.id} className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11.5px] font-bold text-slate-500">{c.title}</span>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </>
       )}

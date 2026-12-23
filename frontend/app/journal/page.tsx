@@ -362,7 +362,9 @@ export default function JournalPage() {
                   <div className="flex items-start gap-2">
                     <button type="button" onClick={() => openEdit(entry)} className="min-w-0 flex-1 text-left">
                       <span className="block text-[11px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
-                        {new Date(`${entry.entry_date}T12:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
+                        {Number.isNaN(new Date(`${entry.entry_date}T12:00:00`).getTime())
+                          ? entry.entry_date
+                          : new Date(`${entry.entry_date}T12:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
                       </span>
                       <span className="mt-0.5 block font-display text-[16px] font-extrabold leading-snug text-[#102243]">{entry.title || "Untitled"}</span>
                       {entry.body ? <span className="mt-1 line-clamp-3 block break-words text-[13.5px] font-medium leading-relaxed text-slate-500">{entry.body}</span> : null}

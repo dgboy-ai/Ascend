@@ -169,18 +169,19 @@ SEASON_OBJECTIVES = (
 )
 
 
-def _seed_season_campaigns(db: Session, season: models.Season) -> None:
+def _seed_season_campaigns(db: Session, season: models.Season, plan=None) -> None:
     campaigns = db.scalars(select(models.Campaign).where(
         models.Campaign.curriculum_version_id == season.curriculum_version_id)).all()
 
     def by_slug(slug: str) -> models.Campaign:
         return next(c for c in campaigns if c.slug == slug)
 
-    plan = [
-        ("dsa", "primary", 120, False, 0),
-        ("ai-engineering", "primary", 120, False, 1),
-        ("communication-leadership", "continuous", 30, True, 2),
-    ]
+    if plan is None:
+        plan = [
+            ("dsa", "primary", 120, False, 0),
+            ("ai-engineering", "primary", 120, False, 1),
+            ("communication-leadership", "continuous", 30, True, 2),
+        ]
     for slug, mode, minutes, compulsory, order in plan:
         db.add(models.SeasonCampaign(
             season_id=season.id,
@@ -233,7 +234,7 @@ def ensure_draft_season(db: Session, user: models.User) -> models.Season:
 def apply_season_patch(db: Session, season: models.Season, patch: dict) -> models.Season:
     """Apply editable season-plan fields to a DRAFT season. Locked forever
     once the season is active (no edits after beginning)."""
-    if season.status != "draft":
+    if season.status not in ("draft", "planned"):
         raise ApiError(409, "season_locked", "Season plan can only be edited before acceptance")
     patch = {k: v for k, v in patch.items() if v is not None or k in {
         "original_start_date", "original_end_date", "planned_eligible_days"}}
@@ -359,6 +360,193 @@ def season_payload(db: Session, season: models.Season | None) -> dict | None:
     }
 
 
+# ---------------------------------------------------------------------------
+# Multi-season planning: future seasons pre-created as editable `planned`
+# rows (Seasons 02-07 presets). A planned season auto-activates on its start
+# date once the previous season has completed; undated planned seasons
+# activate immediately after the previous season completes.
+
+PLANNED_SEASON_PRESETS: list[dict] = [
+    dict(
+        number=2, name="Season 02 — Builder",
+        objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking practice compulsory.",
+        campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "primary", 120, False),
+                   ("communication-leadership", "continuous", 30, True)],
+    ),
+    dict(
+        number=3, name="Season 03 — Engineer",
+        objectives="Raise engineering standard: Amazon-level design and LLD alongside DSA, with AI Engineering continuous.",
+        campaigns=[("dsa", "primary", 120, False), ("amazon-level-engineering", "primary", 120, False),
+                   ("ai-engineering", "continuous", 60, False),
+                   ("communication-leadership", "continuous", 30, True)],
+    ),
+    dict(
+        number=4, name="Season 04 — Cloud",
+        objectives="Ship on AWS: cloud fundamentals plus AI LLMOps/deployment, DSA kept continuous.",
+        campaigns=[("aws-cloud", "primary", 120, False), ("ai-engineering", "primary", 120, False),
+                   ("dsa", "continuous", 60, False),
+                   ("communication-leadership", "continuous", 30, True)],
+    ),
+    dict(
+        number=5, name="Season 05 — Frontier",
+        objectives="Frontier depth: advanced AI and a hardened project inventory, DSA continuous.",
+        campaigns=[("ai-engineering", "primary", 120, False), ("project-inventory", "primary", 120, False),
+                   ("dsa", "continuous", 60, False),
+                   ("communication-leadership", "continuous", 30, True)],
+    ),
+    dict(
+        number=6, name="Season 06 — Proof",
+        objectives="Proof of work: deepen the three inventory projects with AI-assisted development discipline.",
+        campaigns=[("project-inventory", "primary", 120, False), ("ai-assisted-development", "primary", 120, False),
+                   ("core-cs-aptitude", "continuous", 60, False),
+                   ("communication-leadership", "continuous", 30, True)],
+    ),
+    dict(
+        number=7, name="Season 07 — Challenger",
+        objectives="Interview core season: Core CS & aptitude primary, communication primary, DSA continuous.",
+        campaigns=[("core-cs-aptitude", "primary", 120, False),
+                   ("communication-leadership", "primary", 60, True),
+                   ("dsa", "continuous", 60, False)],
+    ),
+]
+
+
+def _season_number(name: str) -> int:
+    match = re.match(r"^Season\s+(\d+)", name.strip())
+    return int(match.group(1)) if match else 99
+
+
+def planned_seasons(db: Session, user_id: uuid.UUID) -> list[models.Season]:
+    rows = db.scalars(select(models.Season).where(
+        models.Season.user_id == user_id,
+        models.Season.status == "planned",
+    )).all()
+    return sorted(rows, key=lambda s: (_season_number(s.name), s.created_at, s.id))
+
+
+def ensure_planned_seasons(db: Session, user: models.User) -> list[models.Season]:
+    """Materialize preset future seasons (02-07) once, idempotently. Only
+    numbers above the highest existing planned number are created, so a
+    renamed planned season is never duplicated."""
+    existing_planned = planned_seasons(db, user.id)
+    max_number = max((_season_number(s.name) for s in existing_planned), default=1)
+    version = ensure_curriculum(db)
+    for preset in PLANNED_SEASON_PRESETS:
+        if preset["number"] <= max_number:
+            continue
+        season = models.Season(
+            user_id=user.id,
+            curriculum_version_id=version.id,
+            name=preset["name"],
+            objectives=preset["objectives"],
+            status="planned",
+            activation_date=None,
+        )
+        db.add(season)
+        db.flush()
+        plan = [
+            (slug, mode, minutes, compulsory, order)
+            for order, (slug, mode, minutes, compulsory) in enumerate(preset["campaigns"])
+        ]
+        _seed_season_campaigns(db, season, plan=plan)
+    return planned_seasons(db, user.id)
+
+
+def planned_seasons_payload(db: Session, user: models.User) -> dict:
+    ensure_draft_season(db, user)
+    ensure_planned_seasons(db, user)
+    rows = planned_seasons(db, user.id)
+    return {"seasons": [season_payload(db, s) for s in rows]}
+
+
+def save_planned_seasons(db: Session, user: models.User, entries: list[dict]) -> dict:
+    """Atomically save edits to planned seasons (in display order). Per-season
+    rules reuse apply_season_patch; cross-season dates must be sequential and
+    non-overlapping, including against the current draft/active season."""
+    by_id = {s.id: s for s in db.scalars(select(models.Season).where(
+        models.Season.user_id == user.id)).all()}
+    targets: list[models.Season] = []
+    for entry in entries:
+        raw_id = entry.get("id")
+        try:
+            season_id = uuid.UUID(str(raw_id))
+        except (ValueError, TypeError):
+            raise ApiError(422, "validation_failed", f"Unknown planned season: {raw_id}")
+        season = by_id.get(season_id)
+        if season is None:
+            raise ApiError(422, "validation_failed", f"Unknown planned season: {raw_id}")
+        if season.status != "planned":
+            raise ApiError(409, "season_locked",
+                           "Only future planned seasons can be edited here")
+        patch = {k: v for k, v in entry.items() if k != "id"}
+        apply_season_patch(db, season, patch)
+        targets.append(season)
+    # Sequential / non-overlapping check across the current season (if it has
+    # dates) followed by the planned seasons in submitted order.
+    timeline: list[models.Season] = []
+    current = get_active_season(db, user.id)
+    if current is None:
+        current = db.scalars(select(models.Season).where(
+            models.Season.user_id == user.id,
+            models.Season.status == "draft",
+        ).order_by(models.Season.created_at, models.Season.id)).first()
+    if current is not None and current.id not in {s.id for s in targets}:
+        timeline.append(current)
+    timeline.extend(targets)
+    for previous, nxt in zip(timeline, timeline[1:]):
+        if (previous.original_end_date is not None and nxt.original_start_date is not None
+                and nxt.original_start_date <= previous.original_end_date):
+            raise ApiError(
+                422, "validation_failed",
+                "Season dates must be sequential and non-overlapping",
+            )
+    db.flush()
+    return {"seasons": [season_payload(db, s) for s in planned_seasons(db, user.id)]}
+
+
+def _activate_due_planned(db: Session, user: models.User, today: date,
+                          after_completion: bool = False) -> models.Season | None:
+    """Earliest planned season, activated when due. With after_completion the
+    earliest planned season is returned even if its start date is future
+    (it replaces the copied-draft fallback). Standalone activation only
+    fires when a previous season has completed and no draft blocks it."""
+    if get_active_season(db, user.id) is not None:
+        return None
+    rows = planned_seasons(db, user.id)
+    if not rows:
+        return None
+    if not after_completion:
+        if latest_completed_season(db, user.id) is None:
+            return None
+        draft = db.scalars(select(models.Season).where(
+            models.Season.user_id == user.id,
+            models.Season.status == "draft",
+        )).first()
+        if draft is not None:
+            return None
+    season = rows[0]
+    if season.original_start_date is not None and season.original_start_date > today:
+        return season if after_completion else None
+    season.status = "active"
+    season.activation_date = season.original_start_date or today
+    settings_row = get_settings_row(db, user.id)
+    settings_row.onboarding_completed = True
+    settings_row.onboarding_step = "completed"
+    db.flush()
+    return season
+
+
+def _next_planned_or_draft(db: Session, user: models.User,
+                           completed: models.Season, today: date) -> models.Season:
+    """After a completion: prefer the earliest planned season (activated if
+    due, otherwise kept planned for its start date); fall back to the copied
+    next-season draft only when no planned seasons exist."""
+    nxt = _activate_due_planned(db, user, today, after_completion=True)
+    if nxt is not None:
+        return nxt
+    return _ensure_next_draft(db, user, completed)
+
+
 def onboarding_status(db: Session, user: models.User) -> dict:
     materialize_season_lifecycle(db, user)
     row = get_settings_row(db, user.id)
@@ -367,7 +555,14 @@ def onboarding_status(db: Session, user: models.User) -> dict:
     # after that season ends; an active season also implies acceptance
     # (incl. legacy accounts created before onboarding state existed).
     completed = bool(row.onboarding_completed or active is not None)
-    season = active if active is not None else ensure_draft_season(db, user)
+    if active is not None:
+        season = active
+    elif latest_completed_season(db, user.id) is not None and planned_seasons(db, user.id):
+        # Between seasons: the earliest planned season is the review target;
+        # never invent a fresh draft in the gap.
+        season = planned_seasons(db, user.id)[0]
+    else:
+        season = ensure_draft_season(db, user)
     return {
         "completed": completed,
         "step": "completed" if completed else row.onboarding_step,
@@ -376,7 +571,7 @@ def onboarding_status(db: Session, user: models.User) -> dict:
 
 
 def set_onboarding_step(db: Session, user: models.User, step: str) -> dict:
-    if step not in {"welcome", "roadmap", "season_review"}:
+    if step not in {"welcome", "roadmap", "season_review", "future_seasons"}:
         raise ApiError(422, "validation_failed", f"Unknown onboarding step: {step}")
     status = onboarding_status(db, user)
     if not status["completed"]:
@@ -517,6 +712,7 @@ def materialize_season_lifecycle(db: Session, user: models.User,
     today = today or today_ist()
     season = get_active_season(db, user.id)
     if season is None:
+        _activate_due_planned(db, user, today)
         return None
     effective_end = season_effective_end(db, season)
     if effective_end is None or today <= effective_end:
@@ -524,7 +720,7 @@ def materialize_season_lifecycle(db: Session, user: models.User,
     season.status = "completed"
     season.completion_date = effective_end
     db.flush()
-    _ensure_next_draft(db, user, season)
+    _next_planned_or_draft(db, user, season, today)
     return season
 
 
@@ -596,7 +792,7 @@ def complete_season_manually(db: Session, user: models.User) -> dict:
     season.status = "completed"
     season.completion_date = od.operational_date
     db.flush()
-    draft = _ensure_next_draft(db, user, season)
+    draft = _next_planned_or_draft(db, user, season, today)
     return {"completed_season": season_summary(db, season),
             "next_draft": season_payload(db, draft)}
 

@@ -24,6 +24,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const nextRef = useRef<string | null>(null);
 
   // Session-expiry return path (?next=…&expired=1 from the 401 handler), and
@@ -207,16 +208,26 @@ export default function LoginPage() {
             ) : null}
             <label className="block">
               <span className={labelCls}>{mode === "reset" ? "New password" : "Password"}</span>
-              <input
-                className={inputCls}
-                type="password"
-                required
-                minLength={10}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder="At least 10 characters"
-              />
+              <span className="relative block">
+                <input
+                  className={`${inputCls} pr-16`}
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={10}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  placeholder="At least 10 characters"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-pressed={showPassword}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[8px] px-2 py-1.5 font-display text-[11px] font-extrabold text-[#2456e6] active:bg-slate-100"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </span>
             </label>
             {mode === "reset" ? (
               <label className="block">

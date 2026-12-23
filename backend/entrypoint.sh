@@ -4,5 +4,5 @@
 set -e
 cd /backend
 python -m alembic upgrade head
-python -m app.worker &
+python -u -m app.worker &
 exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"

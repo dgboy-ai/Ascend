@@ -298,6 +298,31 @@ export function acceptSeason(payload?: SeasonPlanPayload): Promise<{
   return request("/onboarding/accept-season", "POST", payload ?? {});
 }
 
+export type PlannedSeason = OnboardingSeason;
+
+export type PlanSeasonInput = {
+  id: string;
+  name?: string;
+  objectives?: string;
+  original_start_date?: string | null;
+  original_end_date?: string | null;
+  planned_eligible_days?: number | null;
+  campaigns?: {
+    slug: string;
+    mode?: string;
+    planned_minutes?: number;
+    is_compulsory?: boolean;
+  }[];
+};
+
+export function getPlan(): Promise<{ seasons: PlannedSeason[] }> {
+  return request<{ seasons: PlannedSeason[] }>("/onboarding/plan", "GET");
+}
+
+export function savePlan(seasons: PlanSeasonInput[]): Promise<{ seasons: PlannedSeason[] }> {
+  return request<{ seasons: PlannedSeason[] }>("/onboarding/plan", "PUT", { seasons });
+}
+
 export function getToday(): Promise<TodayPayload> {
   return request<TodayPayload>("/today", "GET");
 }

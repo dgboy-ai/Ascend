@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import RoadmapCampaignCard from "@/components/RoadmapCampaignCard";
+import SeasonPlanner from "@/components/SeasonPlanner";
 import { ErrorStateFull, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
@@ -25,12 +26,12 @@ import {
   type SeasonPlanPayload,
 } from "@/lib/api";
 
-type Step = "welcome" | "roadmap" | "season_review";
+type Step = "welcome" | "roadmap" | "season_review" | "future_seasons";
 
-const STEP_ORDER: Step[] = ["welcome", "roadmap", "season_review"];
+const STEP_ORDER: Step[] = ["welcome", "roadmap", "season_review", "future_seasons"];
 
 function minutesLabel(minutes: number | null): string {
-  if (minutes === null) return "Not set";
+  if (minutes === null || typeof minutes !== "number" || Number.isNaN(minutes)) return "Not set";
   if (minutes % 60 === 0) return `${minutes / 60}h`;
   if (minutes >= 90) return `${Math.round((minutes / 60) * 10) / 10}h`;
   return `${minutes}m`;
@@ -93,9 +94,9 @@ export default function OnboardingPage() {
       try {
         const boot = await getBootstrap();
         if (cancelled) return;
-        if (boot.onboarding?.completed && boot.onboarding.season?.status !== "draft") {
-          // Active (or future-start) season exists: onboarding is done.
-          // A draft season with no active season = next-season review below.
+        if (boot.onboarding?.completed && boot.onboarding.season?.status === "active") {
+          // An active (or future-start accepted) season exists: onboarding is done.
+          // Draft/planned seasons with no active season = next-season review below.
           router.replace("/");
           return;
         }
@@ -174,7 +175,10 @@ export default function OnboardingPage() {
         })),
       });
       clearUnsaved("onboarding-plan");
-      router.replace("/");
+      // Season 01 is accepted. Step 4: optional future-seasons planning
+      // (skippable; editable later from Campaigns).
+      setStep("future_seasons");
+      window.scrollTo({ top: 0 });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
@@ -286,7 +290,7 @@ export default function OnboardingPage() {
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
       <div className="flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] px-5 pb-10 pt-8 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         {/* Progress */}
-        <div className="flex items-center gap-2" aria-label={`Step ${stepIndex + 1} of 3`}>
+        <div className="flex items-center gap-2" aria-label={`Step ${stepIndex + 1} of ${STEP_ORDER.length}`}>
           {STEP_ORDER.map((s, i) => (
             <span
               key={s}
@@ -295,7 +299,7 @@ export default function OnboardingPage() {
           ))}
         </div>
         <p className="mt-2 font-display text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-slate-400">
-          Step {stepIndex + 1} of 3
+          Step {stepIndex + 1} of {STEP_ORDER.length}
         </p>
 
         {error ? (
@@ -414,7 +418,38 @@ export default function OnboardingPage() {
           </section>
         ) : null}
 
-        {step === "season_review" && season ? (
+        {step === "season_review" && season?.status === "planned" ? (
+          <section className="mt-6 flex flex-1 flex-col">
+            <h1 className="font-display text-[26px] font-extrabold leading-tight text-[#0b1b3a]">
+              Plan future seasons
+            </h1>
+            <p className="mt-1.5 text-[14px] font-medium leading-snug text-slate-500">
+              Your previous season is complete. Review the planned seasons below —
+              edit dates and campaigns, or leave the recommendations as-is. Each
+              activates automatically when due.
+            </p>
+            <div className="mt-5">
+              <SeasonPlanner doneLabel="Done" onDone={() => router.replace("/")} />
+            </div>
+          </section>
+        ) : null}
+
+        {step === "future_seasons" ? (
+          <section className="mt-6 flex flex-1 flex-col">
+            <h1 className="font-display text-[26px] font-extrabold leading-tight text-[#0b1b3a]">
+              Plan future seasons
+            </h1>
+            <p className="mt-1.5 text-[14px] font-medium leading-snug text-slate-500">
+              Season 01 is set. These recommendations cover Seasons 02–07 — tweak
+              anything or skip; you can edit them anytime from Campaigns.
+            </p>
+            <div className="mt-5">
+              <SeasonPlanner doneLabel="Continue to Today" onDone={() => router.replace("/")} />
+            </div>
+          </section>
+        ) : null}
+
+        {step === "season_review" && season && season.status !== "planned" ? (
           <section className="mt-6 flex flex-1 flex-col">
             <div className="flex items-start justify-between gap-3">
               <div>

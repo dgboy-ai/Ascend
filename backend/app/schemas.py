@@ -38,7 +38,7 @@ class LoginIn(BaseModel):
 
 
 class OnboardingStepIn(BaseModel):
-    step: Literal["welcome", "roadmap", "season_review"]
+    step: Literal["welcome", "roadmap", "season_review", "future_seasons"]
 
 
 class DraftCampaignIn(BaseModel):
@@ -70,6 +70,16 @@ class SeasonPlanIn(BaseModel):
             except ValueError:
                 raise ValueError("dates must be YYYY-MM-DD")
         return v
+
+
+class PlanSeasonIn(SeasonPlanIn):
+    """One future planned season in a planner save (id required)."""
+
+    id: str
+
+
+class PlanSaveIn(BaseModel):
+    seasons: list[PlanSeasonIn]
 
 
 class ResetPasswordIn(BaseModel):

@@ -297,7 +297,11 @@ export default function TodayPage() {
               durationLabel: "",
               tint: "bg-[#e9f1fe]",
               iconColor: "text-[#2f6df6]",
-              questions: [],
+              questions: [
+                "Did you write or document what you learned?",
+                "Did you practice it?",
+                "Did you revise it?",
+              ],
             };
         if (a.status === "validated") nextValidated["recovery"] = { yesCount: a.pass_count };
         else if (a.failed_attempts > 0) nextFailed["recovery"] = true;
