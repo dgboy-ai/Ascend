@@ -112,3 +112,12 @@ Owner approved the two pending metric interpretations (excused incomplete = no s
 | R-08 | `plan.txt` §4 interrupted-onboarding resume is fuller than the conversation ruling. | Behaviour **Proposed** (`OD-UX-01`). |
 | R-09 | Older/detail screenshots (specific questions, chapter progress, streaks on Today, four-streak Discipline, Mark All Done) contradict frozen rules. | Superseded illustrations; enumerated in [UI/UX §6](UI_UX.md). Latest rules win per `plan.txt` §0. |
 | R-10 | E1 introduces “approved non-working days” and legitimate-reason excusing, absent from `plan.txt` v0.4. | Recorded as Confirmed definitions (`ACCT-06/07`) with the term's source **Open** (`OD-ESC-01`). |
+
+## 2026-12-23 — No fourth mandatory daily; internships/news as weekly Side-Quest cadence
+
+Owner asked whether to add another mandatory daily skill (e.g. internship research/applications, news reading, or a skill from current “coding agents changed development” guidance) alongside DSA, AI Engineering, and compulsory Communication.
+
+- **Ruled: no new mandatory daily commitment.** The core stays DSA + AI Engineering + compulsory Communication. A daily internship obligation manufactures fake applications on no-opening days and avoidable-failure debt; daily news reading is passive consumption with low proof value. Both dilute the core without building verifiable progress.
+- **Internships/news live in Side Quests (non-compulsory, weekly cadence):** internship scan + genuine-match applications twice a week (~30 min, already in the Side Quests roadmap areas); a short Sunday news/release-notes scan attached to weekly planning. Neither creates backlog, streak effects, or accountability events.
+- **Video-named 2027 skills are already embedded, not new dailies:** fundamentals/DSA (DSA campaign), system design (building/deploying Ascend), agent-direction + testing/evals (working method), writing (docs + one-page summaries), problem discovery with real users (deploy → onboard 5–10 users → fix what breaks), communication (already compulsory). Hiring data behind the video (2026 studies: junior code-intensive hiring down ~40% at Copilot-adopting firms; remaining junior roles screen for problem solving/communication/attention to detail) supports proof-of-work over added daily obligations.
+- Revisit only if a season plan explicitly rebalances minutes (season plans remain editable configuration; this ruling changes no rulebook semantics).
