@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
+import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import {
   ApiError,
   activateProtection,
@@ -57,6 +58,7 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [email, setEmail] = useState("");
+  const [emailLoadFailed, setEmailLoadFailed] = useState(false);
   const [settings, setSettings] = useState<UserSettingsPayload | null>(null);
   const [current, setCurrent] = useState<ProtectionPayload | null>(null);
   const [history, setHistory] = useState<ProtectionPayload[]>([]);
@@ -82,6 +84,12 @@ export default function SettingsPage() {
       setHistory(Array.isArray(hist.history) ? hist.history : []);
       setError(null);
       setLoadError(null);
+      const stash = readUnsaved<{ category?: string; detail?: string; renewReason?: string }>("settings-protection");
+      if (stash && (stash.detail || stash.renewReason)) {
+        if (stash.category) setCategory(stash.category);
+        if (typeof stash.detail === "string") setDetail(stash.detail);
+        if (typeof stash.renewReason === "string") setRenewReason(stash.renewReason);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else setLoadError(errorInfo(err, "Could not load settings."));
@@ -92,8 +100,16 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void load();
-    getBootstrap().then((b) => setEmail(b.user.email)).catch(() => undefined);
+    getBootstrap()
+      .then((b) => setEmail(b.user.email))
+      .catch(() => setEmailLoadFailed(true));
   }, [load]);
+
+  // Device-local protection-form stash (survives session-expiry redirects);
+  // cleared after a successful action in run().
+  useEffect(() => {
+    if (detail || renewReason) stashUnsaved("settings-protection", { category, detail, renewReason });
+  }, [category, detail, renewReason]);
 
   async function run(action: () => Promise<unknown>, success: string) {
     setBusy(true);
@@ -101,6 +117,7 @@ export default function SettingsPage() {
     setNotice(null);
     try {
       await action();
+      clearUnsaved("settings-protection");
       setNotice(success);
       await load();
     } catch (err) {
@@ -224,7 +241,9 @@ export default function SettingsPage() {
       <h2 className="mt-6 font-display text-[17px] font-extrabold text-[#0b1b3a]">Account</h2>
       <section className={`${cardCls} mt-3`}>
         <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-slate-400">Owner email</p>
-        <p className="mt-1 break-all font-display text-[15px] font-extrabold text-[#102243]">{email || "—"}</p>
+        <p className="mt-1 break-all font-display text-[15px] font-extrabold text-[#102243]">
+          {email || (emailLoadFailed ? "Couldn’t load email" : "—")}
+        </p>
         <button
           type="button"
           className="mt-3 min-h-[44px] rounded-[12px] border-2 border-slate-200 bg-white px-4 font-display text-[13.5px] font-extrabold text-slate-600 active:bg-slate-50"

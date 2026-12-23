@@ -104,7 +104,7 @@ export default function CampaignsPage() {
 
           <section className="mt-5 overflow-hidden rounded-[24px] border-2 border-[#2b3f8f] bg-gradient-to-br from-[#0b1b4d] via-[#1d3a9e] to-[#6d3df5] p-5 shadow-[0_16px_38px_rgba(29,58,158,0.35)]">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-blue-200">
-              {season?.status === "draft" ? (isDraftNext ? "Next season draft" : "Season draft — not begun") : season?.status === "completed" ? "Completed season" : "Active season"}
+              {season?.status === "draft" ? (isDraftNext ? "Next season draft" : "Season draft — not begun") : season?.status === "planned" ? "Next season — planned" : season?.status === "completed" ? "Completed season" : "Active season"}
             </p>
             <h2 className="mt-2 font-display text-[22px] font-extrabold leading-tight text-white">{season?.name ?? "No season yet"}</h2>
             {season?.objectives ? <p className="mt-2 text-[13px] font-medium leading-relaxed text-blue-100/90">{season.objectives}</p> : null}

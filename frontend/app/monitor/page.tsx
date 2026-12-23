@@ -310,6 +310,11 @@ export default function MonitorPage() {
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Last 7 days</h2>
                   <button type="button" onClick={() => setTab("activity")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">View All</button>
                 </div>
+                {sectionErrors.missions ? (
+                  <div className="mt-3">
+                    <ErrorStateSection info={sectionErrors.missions} title="Last 7 days couldn’t load" onRetry={retryLoad} />
+                  </div>
+                ) : (
                 <div className="mt-3 grid grid-cols-7 gap-1.5">
                   {last7.map(({ key, mission }) => {
                     const isProtected = protectedDates.has(key);
@@ -337,6 +342,7 @@ export default function MonitorPage() {
                     );
                   })}
                 </div>
+                )}
                 <p className="mt-2.5 text-[11.5px] font-medium text-slate-400">Today’s dot stays open until the mission finishes. Protected days pause streaks.</p>
               </section>
             </>

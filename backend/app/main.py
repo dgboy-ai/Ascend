@@ -126,6 +126,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return len(recent) >= _THROTTLE_LIMIT
 
     def _record_auth_failure(key: str) -> None:
+        if len(_auth_failures) > 1000:
+            # Opportunistic prune so attacker-chosen emails can't grow the
+            # in-memory map without bound.
+            now = time.monotonic()
+            for stale in [k for k, ts in _auth_failures.items()
+                          if not ts or now - max(ts) >= _THROTTLE_WINDOW]:
+                _auth_failures.pop(stale, None)
         _auth_failures.setdefault(key, []).append(time.monotonic())
 
     def _clear_auth_failures(key: str) -> None:

@@ -191,6 +191,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done" }: Props) {
                 <input
                   type="date"
                   className={inputCls}
+                  min={new Date().toISOString().slice(0, 10)}
                   value={s.original_start_date ?? ""}
                   onChange={(e) => updateSeason(s.id, { original_start_date: e.target.value || null })}
                 />
@@ -200,6 +201,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done" }: Props) {
                 <input
                   type="date"
                   className={inputCls}
+                  min={s.original_start_date ?? undefined}
                   value={s.original_end_date ?? ""}
                   onChange={(e) => updateSeason(s.id, { original_end_date: e.target.value || null })}
                 />

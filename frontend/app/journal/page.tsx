@@ -51,19 +51,23 @@ export default function JournalPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const loadSeqRef = useRef(0);
   const lastDraftRef = useRef<DraftContent | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     try {
       const { entries: rows } = await getJournal({
         search: search || undefined,
         bookmarked: bookmarkedOnly || undefined,
         limit: 200,
       });
+      if (seq !== loadSeqRef.current) return; // superseded by a newer search
       setEntries(Array.isArray(rows) ? rows : []);
       setError(null);
       setLoadError(null);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else {
         const info = errorInfo(err, "Could not load journal.");
@@ -71,7 +75,7 @@ export default function JournalPage() {
         setLoadError(info);
       }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [router, search, bookmarkedOnly]);
 

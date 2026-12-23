@@ -1,0 +1,82 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+
+MUT = {"X-Ascend-CSRF": "1"}
+PW = "correct-horse-1"
+
+
+@pytest.fixture()
+def client(tmp_path):
+    url = f"sqlite:///{tmp_path / 'test.db'}"
+    settings = Settings(database_url=url, secret_key="test-secret", cookie_secure=False)
+    app = create_app(settings)
+    with TestClient(app) as c:
+        yield c
+
+
+def register(client):
+    r = client.post("/auth/register-owner",
+                    json={"email": "owner@example.com", "password": PW,
+                          "display_name": "Divyansh Gupta"}, headers=MUT)
+    assert r.status_code == 201, r.text
+
+
+def test_health_ok_and_docs_disabled_by_default(client):
+    r = client.get("/health")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"status": "ok", "database": "sqlite"}
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_docs_served_when_explicitly_enabled(tmp_path):
+    url = f"sqlite:///{tmp_path / 'test.db'}"
+    settings = Settings(database_url=url, secret_key="test-secret",
+                        cookie_secure=False, enable_docs=True)
+    with TestClient(create_app(settings)) as c:
+        assert c.get("/docs").status_code == 200
+        assert c.get("/openapi.json").status_code == 200
+
+
+def test_health_503_when_database_unreachable(tmp_path):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'missing-dir' / 'test.db'}",
+        secret_key="test-secret", cookie_secure=False, create_tables=False,
+    )
+    with TestClient(create_app(settings)) as c:
+        r = c.get("/health")
+        assert r.status_code == 503, r.text
+        assert r.json() == {"status": "error", "database": "unreachable"}
+
+
+def test_login_throttled_after_ten_failures(client):
+    register(client)
+    for _ in range(10):
+        r = client.post("/auth/login",
+                        json={"email": "owner@example.com", "password": "wrong-password-1"})
+        assert r.status_code == 401, r.text
+    r = client.post("/auth/login",
+                    json={"email": "owner@example.com", "password": "wrong-password-1"})
+    assert r.status_code == 429, r.text
+    # Even the correct password is refused while throttled.
+    r = client.post("/auth/login", json={"email": "owner@example.com", "password": PW})
+    assert r.status_code == 429, r.text
+
+
+def test_password_reset_throttled_after_ten_failures(client):
+    register(client)
+    for _ in range(10):
+        r = client.post("/auth/reset-password",
+                        json={"email": "owner@example.com",
+                              "recovery_code": "AAAA-BBBB",
+                              "new_password": "brand-new-password-1"})
+        assert r.status_code == 401, r.text
+    r = client.post("/auth/reset-password",
+                    json={"email": "owner@example.com",
+                          "recovery_code": "AAAA-BBBB",
+                          "new_password": "brand-new-password-1"})
+    assert r.status_code == 429, r.text
