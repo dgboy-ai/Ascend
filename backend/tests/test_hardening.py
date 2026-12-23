@@ -72,6 +72,31 @@ def test_login_throttled_after_ten_failures(client):
     assert r.status_code == 429, r.text
 
 
+def test_journal_payload_limits(client):
+    register(client)
+    ok = client.post("/journal", json={"title": "Day 1", "body": "ok", "tags": ["a"]},
+                     headers=MUT)
+    assert ok.status_code == 201, ok.text
+
+    long_title = client.post("/journal", json={"title": "x" * 201, "body": "ok"},
+                             headers=MUT)
+    assert long_title.status_code == 422, long_title.text
+
+    many_tags = client.post("/journal",
+                            json={"title": "ok", "body": "ok",
+                                  "tags": [f"t{i}" for i in range(21)]}, headers=MUT)
+    assert many_tags.status_code == 422, many_tags.text
+
+    long_tag = client.post("/journal",
+                           json={"title": "ok", "body": "ok", "tags": ["x" * 51]},
+                           headers=MUT)
+    assert long_tag.status_code == 422, long_tag.text
+
+    huge_draft = client.put("/journal/draft",
+                            json={"content": {"body": "x" * 100_001}}, headers=MUT)
+    assert huge_draft.status_code == 422, huge_draft.text
+
+
 def test_password_reset_throttled_after_ten_failures(client):
     register(client)
     for _ in range(10):

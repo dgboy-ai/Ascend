@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RegisterIn(BaseModel):
@@ -231,23 +231,46 @@ class ResetFreshIn(BaseModel):
 
 
 class JournalIn(BaseModel):
-    title: str = ""
-    body: str = ""
+    title: str = Field(default="", max_length=200)
+    body: str = Field(default="", max_length=20000)
     entry_date: str | None = None
-    tags: list[str] = []
+    tags: list[str] = Field(default_factory=list, max_length=20)
     bookmarked: bool = False
+
+    @field_validator("tags")
+    @classmethod
+    def sane_tags(cls, v: list[str]) -> list[str]:
+        if any(len(t) > 50 for t in v):
+            raise ValueError("each tag must be at most 50 characters")
+        return v
 
 
 class JournalPatch(BaseModel):
-    title: str | None = None
-    body: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    body: str | None = Field(default=None, max_length=20000)
     entry_date: str | None = None
-    tags: list[str] | None = None
+    tags: list[str] | None = Field(default=None, max_length=20)
     bookmarked: bool | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def sane_tags(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and any(len(t) > 50 for t in v):
+            raise ValueError("each tag must be at most 50 characters")
+        return v
 
 
 class DraftPut(BaseModel):
     content: dict
+
+    @field_validator("content")
+    @classmethod
+    def bounded_content(cls, v: dict) -> dict:
+        import json as _json
+
+        if len(_json.dumps(v)) > 100_000:
+            raise ValueError("draft content too large (max 100 KB)")
+        return v
 
 
 def outcome_for(validated: int, total: int) -> str:

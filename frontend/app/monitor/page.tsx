@@ -518,7 +518,7 @@ export default function MonitorPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-[11px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">Daily report</p>
-                  <h2 className="mt-1 font-display text-[20px] font-extrabold capitalize text-[#0b1b3a]">{reportModal.outcome.replace(/_/g, " ")}</h2>
+                  <h2 className="mt-1 font-display text-[20px] font-extrabold capitalize text-[#0b1b3a]">{(reportModal.outcome ?? "").replace(/_/g, " ")}</h2>
                 </div>
                 <button type="button" aria-label="Close report" onClick={() => setReportModal(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-slate-200 bg-white text-slate-500">✕</button>
               </div>
