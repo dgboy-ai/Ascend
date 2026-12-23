@@ -119,10 +119,12 @@ export default function SiteHeader() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [profileName, setProfileName] = useState("Divyansh Gupta");
   const [seasonProgress, setSeasonProgress] = useState(1 / 24);
+  const [headerStale, setHeaderStale] = useState(false);
 
   // Header data from the backend: bootstrap carries profile name, season
   // progress inputs, and records the VISIT-01 first foreground visit.
   async function loadHeaderData() {
+    let failed = false;
     try {
       const boot = await getBootstrap();
       if (boot.user.display_name?.trim()) setProfileName(boot.user.display_name.trim());
@@ -132,14 +134,16 @@ export default function SiteHeader() {
         setSeasonProgress(Math.min(1, Math.max(0, day / planned)));
       }
     } catch {
-      /* offline/401: keep last known header state */
+      /* keep last known header state, but mark it stale below */
+      failed = true;
     }
     try {
       const notes = await getNotifications(1);
       setUnreadCount(notes.unread_count > 99 ? 99 : notes.unread_count);
     } catch {
-      /* ignore */
+      failed = true;
     }
+    setHeaderStale(failed);
   }
 
   async function handleSignOut() {
@@ -353,7 +357,10 @@ export default function SiteHeader() {
           </Link>
           <Link
             href="/notifications"
-            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+            aria-label={
+              (unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications") +
+              (headerStale ? ". Header info may be stale, refresh failed" : "")
+            }
             className="relative grid h-10 w-10 place-items-center rounded-full border-2 border-slate-200 bg-white text-[#12275a] shadow-sm active:bg-slate-50"
           >
             <BellIcon />
@@ -361,6 +368,13 @@ export default function SiteHeader() {
               <span aria-hidden className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 font-display text-[10px] font-extrabold tabular-nums text-white ring-2 ring-white">
                 {unreadCount > 99 ? "99+" : unreadCount}
               </span>
+            ) : null}
+            {headerStale ? (
+              <span
+                aria-hidden
+                title="Header info may be stale (refresh failed)"
+                className="absolute -bottom-1 -right-1 h-3 w-3 rounded-full bg-amber-500 ring-2 ring-white"
+              />
             ) : null}
           </Link>
         </div>
@@ -444,7 +458,7 @@ export default function SiteHeader() {
                 {profileName}
               </span>
               <span className="block text-[12.5px] font-medium leading-[1.35] text-slate-500">
-                Personal, academic and career details.
+                {headerStale ? "Header info may be stale — refresh failed." : "Personal, academic and career details."}
               </span>
               <span className="mt-1.5 inline-block rounded-full border border-[#c7dbff] bg-[#e9f1fe] px-2.5 py-[2px] text-[11px] font-extrabold text-[#2456e6]">
                 🎓 Class of 2028

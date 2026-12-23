@@ -135,17 +135,19 @@ def in_app_deliver(payload: dict) -> bool:
 
 
 def run_once(factory, now: datetime | None = None,
-             deliver: Callable[[dict], bool] = in_app_deliver) -> dict:
+             deliver: Callable[[dict], bool] = in_app_deliver,
+             materialize: bool = True) -> dict:
     now = now or services.now_utc()
     day = services.today_ist(now)
     db: Session = factory()
     totals = {"users": 0, "expired_protections": 0, "delivered": 0}
     try:
-        users = db.scalars(select(models.User)).all()
-        for user in users:
-            totals["users"] += 1
-            totals["expired_protections"] += services.materialize_protection_expiry(db, user.id, now)
-            materialize_user_day(db, user, day)
+        if materialize:
+            users = db.scalars(select(models.User)).all()
+            for user in users:
+                totals["users"] += 1
+                totals["expired_protections"] += services.materialize_protection_expiry(db, user.id, now)
+                materialize_user_day(db, user, day)
         counts = process_due_notifications(db, now, deliver)
         totals["delivered"] = counts["delivered"]
         db.commit()
@@ -166,9 +168,23 @@ def main() -> None:
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     poll = int(os.environ.get("WORKER_POLL_SECONDS", "60"))
     print(f"[worker] starting, poll every {poll}s")
+    # Materializing every user every minute is wasteful: due-notification
+    # delivery runs each cycle, while day materialization (season lifecycle,
+    # today's mission, reminder scheduling, protection expiry) runs on IST
+    # day change and every 15th cycle as a catch-up.
+    last_materialized_day = None
+    cycle = 0
     while True:
+        cycle += 1
         try:
-            result = run_once(factory)
+            now = services.now_utc()
+            today = services.today_ist(now)
+            do_materialize = (
+                cycle == 1 or today != last_materialized_day or cycle % 15 == 0
+            )
+            result = run_once(factory, now=now, materialize=do_materialize)
+            if do_materialize:
+                last_materialized_day = today
             print(f"[worker] cycle: {result}")
         except Exception as exc:  # keep the loop alive on transient failures
             print(f"[worker] cycle failed: {exc!r}")

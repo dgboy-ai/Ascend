@@ -1969,12 +1969,32 @@ def episode_payload(ep: models.AccountabilityEpisode) -> dict:
 
 def accountability_status(db: Session, user_id: uuid.UUID) -> dict:
     episodes = _episodes(db, user_id)
-    avoidable = _failure_events(db, user_id, ("avoidable",))
+    # SQL-side count + distinct dates: avoids hydrating every FailureEvent
+    # row on each call (the count grows with history; _failure_events stays
+    # for episode evaluation, which genuinely needs the rows).
+    avoidable_where = (
+        models.Mission.user_id == user_id,
+        models.FailureEvent.status == "confirmed",
+        models.FailureEvent.cause_classification == "avoidable",
+    )
+    avoidable_count = db.scalar(
+        select(func.count())
+        .select_from(models.FailureEvent)
+        .join(models.Mission, models.FailureEvent.mission_id == models.Mission.id)
+        .where(*avoidable_where)
+    ) or 0
+    avoidable_dates = db.scalars(
+        select(models.FailureEvent.occurred_date)
+        .distinct()
+        .join(models.Mission, models.FailureEvent.mission_id == models.Mission.id)
+        .where(*avoidable_where)
+        .order_by(models.FailureEvent.occurred_date)
+    ).all()
     pending = unresolved_past_missions(db, user_id, today_ist())
     return {
         "active_episodes": [episode_payload(e) for e in episodes if e.status == "active"],
         "episodes": [episode_payload(e) for e in episodes],
-        "confirmed_avoidable_failures": len(avoidable),
-        "confirmed_avoidable_dates": sorted({e.occurred_date.isoformat() for e in avoidable}),
+        "confirmed_avoidable_failures": avoidable_count,
+        "confirmed_avoidable_dates": [d.isoformat() for d in avoidable_dates],
         "pending_reconciliations": len(pending),
     }
