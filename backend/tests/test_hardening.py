@@ -28,6 +28,11 @@ def test_health_ok_and_docs_disabled_by_default(client):
     r = client.get("/health")
     assert r.status_code == 200, r.text
     assert r.json() == {"status": "ok", "database": "sqlite"}
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "same-origin"
+    assert "camera=()" in r.headers["permissions-policy"]
+    assert r.headers["cache-control"] == "no-store"
     assert client.get("/docs").status_code == 404
     assert client.get("/redoc").status_code == 404
     assert client.get("/openapi.json").status_code == 404
