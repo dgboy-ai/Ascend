@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Sora } from "next/font/google";
 import "./globals.css";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import SessionHandler from "@/components/SessionHandler";
+import ConnectivityBanner from "@/components/ConnectivityBanner";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -48,7 +50,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${inter.variable} ${sora.variable}`}>
+        <ConnectivityBanner />
         {children}
+        <SessionHandler />
         <ServiceWorkerRegister />
       </body>
     </html>

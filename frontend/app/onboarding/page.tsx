@@ -12,6 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import RoadmapCampaignCard from "@/components/RoadmapCampaignCard";
+import { ErrorStateFull, errorInfo, type ErrorInfo } from "@/components/ErrorState";
+import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
 import {
   ApiError,
@@ -61,6 +63,9 @@ export default function OnboardingPage() {
   const [planDeadline, setPlanDeadline] = useState("");
   const [planCampaigns, setPlanCampaigns] = useState<PlanCampaign[]>([]);
   const [planSaved, setPlanSaved] = useState(false);
+  const [planSaveFailed, setPlanSaveFailed] = useState(false);
+  const [bootError, setBootError] = useState<ErrorInfo | null>(null);
+  const lastDraftPayloadRef = useRef<SeasonPlanPayload | null>(null);
   const syncedSeasonRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -71,7 +76,7 @@ export default function OnboardingPage() {
       setPlanStart(season.original_start_date ?? "");
       setPlanDeadline(season.original_end_date ?? "");
       setPlanCampaigns(
-        season.campaigns.map((c) => ({
+        (season.campaigns ?? []).map((c) => ({
           slug: c.slug,
           title: c.title,
           mode: c.mode,
@@ -94,21 +99,33 @@ export default function OnboardingPage() {
           router.replace("/");
           return;
         }
-        setFirstName((boot.user.display_name || "").trim().split(/\s+/)[0] ?? "");
-        setSeason(boot.onboarding.season);
+        setFirstName((boot.user?.display_name || "").trim().split(/\s+/)[0] ?? "");
+        setSeason(boot.onboarding?.season ?? null);
         setStep(
-          boot.onboarding.completed
+          boot.onboarding?.completed
             ? "season_review"
-            : STEP_ORDER.includes(boot.onboarding.step as Step)
+            : STEP_ORDER.includes(boot.onboarding?.step as Step)
               ? (boot.onboarding.step as Step)
               : "welcome"
         );
+        // Restore plan edits stashed before a session-expiry redirect.
+        const stash = readUnsaved<{
+          planName?: string; planObjectives?: string; planStart?: string; planDeadline?: string;
+          planCampaigns?: PlanCampaign[];
+        }>("onboarding-plan");
+        if (stash && Array.isArray(stash.planCampaigns) && stash.planCampaigns.length > 0) {
+          if (typeof stash.planName === "string") setPlanName(stash.planName);
+          if (typeof stash.planObjectives === "string") setPlanObjectives(stash.planObjectives);
+          if (typeof stash.planStart === "string") setPlanStart(stash.planStart);
+          if (typeof stash.planDeadline === "string") setPlanDeadline(stash.planDeadline);
+          setPlanCampaigns(stash.planCampaigns);
+        }
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
           router.replace("/login");
         } else {
-          setError(err instanceof Error ? err.message : "Could not load onboarding.");
+          setBootError(errorInfo(err, "Could not load onboarding."));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -156,6 +173,7 @@ export default function OnboardingPage() {
           is_compulsory: c.isCompulsory,
         })),
       });
+      clearUnsaved("onboarding-plan");
       router.replace("/");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -183,6 +201,21 @@ export default function OnboardingPage() {
     );
   }
 
+  if (bootError) {
+    return (
+      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
+        <div className="flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-white shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+          <ErrorStateFull
+            info={bootError}
+            title="Onboarding couldn’t load"
+            body="Your progress couldn’t be loaded, so onboarding is paused rather than showing a misleading fresh start. Anything you already saved is safe."
+            onRetry={() => window.location.reload()}
+          />
+        </div>
+      </div>
+    );
+  }
+
   const stepIndex = STEP_ORDER.indexOf(step);
   const plannedTotal = (season?.campaigns ?? []).reduce(
     (sum, c) => sum + (c.planned_minutes ?? 0),
@@ -201,16 +234,26 @@ export default function OnboardingPage() {
   })();
 
   async function saveDraft(payload: SeasonPlanPayload) {
+    lastDraftPayloadRef.current = payload;
     try {
       const status = await patchDraftSeason(payload);
       setSeason(status.season);
       setError(null);
+      setPlanSaveFailed(false);
       setPlanSaved(true);
       window.setTimeout(() => setPlanSaved(false), 1600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save your changes. Try again.");
+      setPlanSaveFailed(true);
+      setError(errorInfo(err, "Could not save your changes. Try again.").message);
     }
   }
+
+  // Device-local plan stash (survives session-expiry redirects).
+  useEffect(() => {
+    if (season && planCampaigns.length > 0) {
+      stashUnsaved("onboarding-plan", { planName, planObjectives, planStart, planDeadline, planCampaigns });
+    }
+  }, [season, planName, planObjectives, planStart, planDeadline, planCampaigns]);
 
   function updatePlanCampaign(slug: string, patch: Partial<PlanCampaign>, saveNow = false) {
     const next = planCampaigns.map((c) => (c.slug === slug ? { ...c, ...patch } : c));
@@ -288,7 +331,7 @@ export default function OnboardingPage() {
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 <span className="rounded-full bg-[#e8f0fe] px-2.5 py-1 text-[11.5px] font-extrabold text-[#2456e6]">
-                  {season ? `${season.campaigns.length} daily commitments` : "3 daily commitments"}
+                  {season ? `${(season.campaigns ?? []).length} daily commitments` : "3 daily commitments"}
                 </span>
                 <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11.5px] font-extrabold text-slate-600">
                   {plannedTotal > 0 ? `${minutesLabel(plannedTotal)} / day` : "4h 30m / day"}
@@ -382,7 +425,15 @@ export default function OnboardingPage() {
                   Edit anything here — after you begin, the plan locks.
                 </p>
               </div>
-              {planSaved ? (
+              {planSaveFailed ? (
+                <button
+                  type="button"
+                  onClick={() => { if (lastDraftPayloadRef.current) void saveDraft(lastDraftPayloadRef.current); }}
+                  className="shrink-0 rounded-full bg-[#fdecec] px-2.5 py-1 font-display text-[11px] font-extrabold text-red-600 ring-1 ring-red-200"
+                >
+                  Not saved — Retry
+                </button>
+              ) : planSaved ? (
                 <span className="shrink-0 rounded-full bg-[#dcf5e3] px-2.5 py-1 font-display text-[11px] font-extrabold text-[#12805c]">
                   Saved
                 </span>

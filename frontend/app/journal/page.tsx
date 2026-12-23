@@ -10,6 +10,8 @@ import { useRouter } from "next/navigation";
 
 import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
+import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import {
   ApiError,
   createJournal,
@@ -43,8 +45,13 @@ export default function JournalPage() {
   const [tagsText, setTagsText] = useState("");
   const [bookmarked, setBookmarked] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  const [draftFailed, setDraftFailed] = useState(false);
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const lastDraftRef = useRef<DraftContent | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -53,11 +60,16 @@ export default function JournalPage() {
         bookmarked: bookmarkedOnly || undefined,
         limit: 200,
       });
-      setEntries(rows);
+      setEntries(Array.isArray(rows) ? rows : []);
       setError(null);
+      setLoadError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      else setError(err instanceof Error ? err.message : "Could not load journal.");
+      else {
+        const info = errorInfo(err, "Could not load journal.");
+        setError(info.message);
+        setLoadError(info);
+      }
     } finally {
       setLoading(false);
     }
@@ -83,20 +95,60 @@ export default function JournalPage() {
           setEditorOpen(true);
           setDraftNote("Draft restored — it was autosaved before you left.");
         }
-      } catch {
-        /* no draft yet */
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          /* no server draft yet — fall through to the device-local stash */
+        } else {
+          setDraftNote("A saved draft couldn’t be restored from the server right now.");
+        }
+        const local = readUnsaved<DraftContent & { bookmarked?: boolean }>("journal-editor");
+        if (local && (local.title || local.body)) {
+          setEditingId(local.id ?? null);
+          setTitle(local.title ?? "");
+          setBody(local.body ?? "");
+          setEntryDate(local.entryDate ?? new Date().toISOString().slice(0, 10));
+          setTagsText(Array.isArray(local.tags) ? local.tags.join(", ") : "");
+          setBookmarked(Boolean(local.bookmarked));
+          setEditorOpen(true);
+          setDraftNote("Restored your unsaved entry from this device.");
+        }
       }
     })();
   }, []);
 
+  async function saveDraftNow(next: DraftContent) {
+    lastDraftRef.current = next;
+    setDraftNote("Saving draft…");
+    try {
+      await putJournalDraft(next as unknown as Record<string, unknown>);
+      setDraftFailed(false);
+      setDraftNote("Draft autosaved.");
+    } catch {
+      setDraftFailed(true);
+      setDraftNote("Draft couldn’t save — check your connection. Your text is also kept on this device.");
+    }
+  }
+
   function queueDraftSave(next: DraftContent) {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      void putJournalDraft(next as unknown as Record<string, unknown>)
-        .then(() => setDraftNote("Draft autosaved."))
-        .catch(() => undefined);
+      void saveDraftNow(next);
     }, 900);
   }
+
+  // Device-local editor stash: survives session-expiry redirects and draft
+  // restore failures. Cleared after a successful entry save.
+  useEffect(() => {
+    if (!editorOpen) return;
+    stashUnsaved("journal-editor", {
+      id: editingId,
+      title,
+      body,
+      tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean),
+      entryDate,
+      bookmarked,
+    });
+  }, [editorOpen, editingId, title, body, tagsText, entryDate, bookmarked]);
 
   function openNew() {
     setEditingId(null);
@@ -121,6 +173,8 @@ export default function JournalPage() {
   }
 
   async function saveEntry() {
+    if (savingEntry) return;
+    setSavingEntry(true);
     setError(null);
     const payload = {
       title: title.trim(),
@@ -133,32 +187,44 @@ export default function JournalPage() {
       if (editingId) await patchJournal(editingId, payload);
       else await createJournal(payload);
       await deleteJournalDraft().catch(() => undefined);
+      clearUnsaved("journal-editor");
       setEditorOpen(false);
       setEditingId(null);
       await load();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      else setError(err instanceof Error ? err.message : "Could not save entry.");
+      else setError(errorInfo(err, "Could not save entry.").message);
+    } finally {
+      setSavingEntry(false);
     }
   }
 
   async function toggleBookmark(entry: JournalEntryPayload) {
+    if (busyId) return;
+    setBusyId(entry.id);
     try {
       const updated = await patchJournal(entry.id, { bookmarked: !entry.bookmarked });
       setEntries((rows) => rows.map((r) => (r.id === entry.id ? updated : r)));
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update bookmark.");
+      setError(errorInfo(err, "Could not update bookmark.").message);
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function removeEntry(id: string) {
+    if (busyId) return;
+    setBusyId(id);
     try {
       await deleteJournal(id);
       setConfirmDeleteId(null);
       if (editingId === id) setEditorOpen(false);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete entry.");
+      setError(errorInfo(err, "Could not delete entry.").message);
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -206,7 +272,18 @@ export default function JournalPage() {
           </div>
 
           {draftNote && editorOpen ? (
-            <p className="mt-3 text-[12.5px] font-semibold text-[#12805c]">{draftNote}</p>
+            <p className={`mt-3 text-[12.5px] font-semibold ${draftFailed ? "text-red-600" : "text-[#12805c]"}`}>
+              {draftNote}
+              {draftFailed && lastDraftRef.current ? (
+                <button
+                  type="button"
+                  onClick={() => { if (lastDraftRef.current) void saveDraftNow(lastDraftRef.current); }}
+                  className="ml-2 font-display font-extrabold text-[#2456e6] underline underline-offset-2"
+                >
+                  Retry save
+                </button>
+              ) : null}
+            </p>
           ) : null}
 
           {editorOpen ? (
@@ -246,10 +323,11 @@ export default function JournalPage() {
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
+                  disabled={savingEntry}
                   onClick={() => void saveEntry()}
-                  className="min-h-[50px] flex-1 rounded-[14px] bg-gradient-to-r from-[#2f6fed] to-[#2456e6] font-display text-[14.5px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.30)] active:scale-[0.99]"
+                  className="min-h-[50px] flex-1 rounded-[14px] bg-gradient-to-r from-[#2f6fed] to-[#2456e6] font-display text-[14.5px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.30)] active:scale-[0.99] disabled:opacity-60"
                 >
-                  {editingId ? "Save changes" : "Save entry"}
+                  {savingEntry ? "Saving…" : editingId ? "Save changes" : "Save entry"}
                 </button>
                 <button type="button" onClick={() => setEditorOpen(false)} className="min-h-[50px] rounded-[14px] border-2 border-slate-300 bg-white px-4 font-display text-[14px] font-extrabold text-slate-600">
                   Close
@@ -262,6 +340,17 @@ export default function JournalPage() {
           <div className="mt-5 space-y-3">
             {loading ? (
               <p className="py-8 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+            ) : loadError && entries.length === 0 ? (
+              <ErrorStateSection
+                info={loadError}
+                title="Journal couldn’t load"
+                body="Your entries couldn’t be loaded, so this list is paused rather than showing a misleading empty diary."
+                onRetry={() => {
+                  setLoading(true);
+                  setLoadError(null);
+                  void load();
+                }}
+              />
             ) : entries.length === 0 ? (
               <div className="rounded-[20px] border-2 border-dashed border-slate-300 bg-white/70 px-5 py-10 text-center">
                 <p className="font-display text-[16px] font-extrabold text-[#102243]">No entries yet</p>
@@ -280,6 +369,7 @@ export default function JournalPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={busyId === entry.id}
                       aria-label={entry.bookmarked ? "Remove bookmark" : "Bookmark"}
                       aria-pressed={entry.bookmarked}
                       onClick={() => void toggleBookmark(entry)}
@@ -300,7 +390,7 @@ export default function JournalPage() {
                     {confirmDeleteId === entry.id ? (
                       <>
                         <span className="text-[12.5px] font-semibold text-red-600">Delete forever?</span>
-                        <button type="button" onClick={() => void removeEntry(entry.id)} className="font-display text-[12.5px] font-extrabold text-red-600 underline underline-offset-2">Yes, delete</button>
+                        <button type="button" disabled={busyId === entry.id} onClick={() => void removeEntry(entry.id)} className="font-display text-[12.5px] font-extrabold text-red-600 underline underline-offset-2 disabled:opacity-60">{busyId === entry.id ? "Deleting…" : "Yes, delete"}</button>
                         <button type="button" onClick={() => setConfirmDeleteId(null)} className="font-display text-[12.5px] font-extrabold text-slate-500">Keep</button>
                       </>
                     ) : (

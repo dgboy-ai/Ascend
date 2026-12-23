@@ -33,6 +33,12 @@ export default function ErrorPage({
         >
           Try again
         </button>
+        <a
+          href="/"
+          className="mt-2.5 flex min-h-[48px] w-full items-center justify-center rounded-[14px] border-2 border-slate-300 bg-white px-6 font-display text-[14px] font-extrabold text-slate-600 active:bg-slate-50"
+        >
+          Go to Today
+        </a>
         <button
           type="button"
           onClick={() => window.history.back()}

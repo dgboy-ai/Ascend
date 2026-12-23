@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { ApiError, login, registerOwner, resetPassword } from "@/lib/api";
+import { ApiError, getBootstrap, login, registerOwner, resetPassword } from "@/lib/api";
+import { takeReturnTo } from "@/lib/unsaved";
+
+function safeNext(raw: string | null): string | null {
+  return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : null;
+}
 
 const LOGO_PATH =
   "M3 20h18L14.5 6.5 19 12l-3.5-4L9 14l-2.5-3L3 20Z";
@@ -19,6 +24,27 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nextRef = useRef<string | null>(null);
+
+  // Session-expiry return path (?next=…&expired=1 from the 401 handler), and
+  // already-signed-in users skip this page entirely.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    nextRef.current = safeNext(params.get("next"));
+    if (params.get("expired") === "1") {
+      setNotice("Session expired — sign in again. Any unsaved work on this device was kept.");
+    }
+    let cancelled = false;
+    getBootstrap()
+      .then(() => {
+        if (!cancelled) router.replace(nextRef.current ?? takeReturnTo() ?? "/");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -44,14 +70,20 @@ export default function LoginPage() {
       } else {
         await login(email, password);
       }
-      router.replace("/");
+      router.replace(nextRef.current ?? takeReturnTo() ?? "/");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && mode === "register") {
         setError("Owner account already exists. Sign in instead.");
+      } else if (err instanceof ApiError && (err.kind === "network" || err.kind === "timeout")) {
+        setError("Couldn’t reach the Ascend server. Check your connection and try again in a moment.");
+      } else if (err instanceof ApiError && err.kind === "server") {
+        setError("The server ran into a problem. Wait a moment and try again — your data is safe.");
+      } else if (err instanceof ApiError && err.fields && err.fields.length > 0) {
+        setError(err.fields.map((f) => f.message).join(" "));
       } else if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError("Could not reach the Ascend server. Is the backend running on port 8000?");
+        setError("Couldn’t reach the Ascend server. Check your connection and try again in a moment.");
       }
     } finally {
       setBusy(false);

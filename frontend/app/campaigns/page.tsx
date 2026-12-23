@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { ApiError, getBootstrap, type CompletedSeason, type OnboardingSeason } from "@/lib/api";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
 
@@ -30,7 +31,7 @@ const FOCUS: Record<string, string[]> = {
 };
 
 function minutesLabel(minutes: number | null): string {
-  if (minutes === null) return "—";
+  if (minutes === null || typeof minutes !== "number" || Number.isNaN(minutes)) return "—";
   if (minutes % 60 === 0) return `${minutes / 60}h`;
   if (minutes >= 90) return `${Math.round((minutes / 60) * 10) / 10}h`;
   return `${minutes}m`;
@@ -43,21 +44,27 @@ export default function CampaignsPage() {
   const [season, setSeason] = useState<OnboardingSeason | null>(null);
   const [completed, setCompleted] = useState<CompletedSeason | null>(null);
   const [completedFlag, setCompletedFlag] = useState(false);
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
+
+  async function loadSeason() {
+    try {
+      const boot = await getBootstrap();
+      setSeason(boot.onboarding?.season ?? null);
+      setCompleted(boot.completed_season ?? null);
+      setCompletedFlag(Boolean(boot.onboarding?.completed));
+      setLoadError(null);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      else setLoadError(errorInfo(err, "Could not load your season."));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    (async () => {
-      try {
-        const boot = await getBootstrap();
-        setSeason(boot.onboarding.season);
-        setCompleted(boot.completed_season);
-        setCompletedFlag(boot.onboarding.completed);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) router.replace("/login");
-        else setError(err instanceof Error ? err.message : "Could not load your season.");
-      } finally {
-        setLoading(false);
-      }
-    })();
+    void loadSeason();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
   const activeSlugs = new Set((season?.campaigns ?? []).map((c) => BACKEND_TO_ROADMAP[c.slug] ?? c.slug));
@@ -73,6 +80,19 @@ export default function CampaignsPage() {
 
       {loading ? (
         <p className="py-12 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+      ) : loadError ? (
+        <div className="mt-5">
+          <ErrorStateSection
+            info={loadError}
+            title="Your season couldn’t load"
+            body="Your season and campaigns couldn’t be loaded, so this page is paused rather than showing a misleading empty season."
+            onRetry={() => {
+              setLoading(true);
+              setLoadError(null);
+              void loadSeason();
+            }}
+          />
+        </div>
       ) : (
         <>
           {completed ? (
@@ -155,7 +175,7 @@ export default function CampaignsPage() {
                 </article>
               );
             })}
-            {!season || season.campaigns.length === 0 ? (
+            {!season || (season?.campaigns ?? []).length === 0 ? (
               <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">
                 No campaigns in a season yet.
               </p>

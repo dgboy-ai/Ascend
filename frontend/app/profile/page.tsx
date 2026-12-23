@@ -9,7 +9,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { ApiError, getProfile, patchProfile, type ProfilePayload } from "@/lib/api";
+import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 
 const inputCls =
   "mt-2 h-[50px] w-full rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-3.5 text-[15px] font-semibold text-[#102243] outline-none focus:border-[#2456e6] focus:bg-white";
@@ -38,21 +40,38 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<ProfilePayload>(EMPTY);
   const [targetsText, setTargetsText] = useState("");
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const profile = await getProfile();
+  async function loadProfile() {
+    try {
+      const profile = await getProfile();
+      const stash = readUnsaved<{ form: ProfilePayload; targetsText: string }>("profile-form");
+      if (stash?.form) {
+        setForm({ ...profile, ...stash.form });
+        setTargetsText(stash.targetsText ?? (stash.form.career_targets || []).join(", "));
+        setNotice("Restored your unsaved profile edits from before sign-in. Review, then Save.");
+      } else {
         setForm(profile);
         setTargetsText((profile.career_targets || []).join(", "));
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) router.replace("/login");
-        else setError(err instanceof Error ? err.message : "Could not load profile.");
-      } finally {
-        setLoading(false);
       }
-    })();
+      setLoadError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      else setLoadError(errorInfo(err, "Could not load profile."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  // Keep edits recoverable across a session-expiry redirect (this device only).
+  useEffect(() => {
+    if (!loading && !loadError) stashUnsaved("profile-form", { form, targetsText });
+  }, [form, targetsText, loading, loadError]);
 
   const initials = (form.display_name || "?").trim().split(/\s+/).filter(Boolean)
     .slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
@@ -68,6 +87,7 @@ export default function ProfilePage() {
         graduation_year: form.graduation_year ? Number(form.graduation_year) : null,
       });
       setForm(saved);
+      clearUnsaved("profile-form");
       setTargetsText((saved.career_targets || []).join(", "));
       setNotice("Profile saved.");
     } catch (err) {
@@ -82,6 +102,25 @@ export default function ProfilePage() {
     return (
       <SubPage title="Profile" subtitle="Personal, academic and career details">
         <p className="mt-10 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+      </SubPage>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SubPage title="Profile" subtitle="Personal, academic and career details">
+        <div className="mt-5">
+          <ErrorStateSection
+            info={loadError}
+            title="Profile couldn’t load"
+            body="Your profile couldn’t be loaded, so editing is paused — this prevents blank fields overwriting your real profile."
+            onRetry={() => {
+              setLoading(true);
+              setLoadError(null);
+              void loadProfile();
+            }}
+          />
+        </div>
       </SubPage>
     );
   }

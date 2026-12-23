@@ -7,13 +7,53 @@
  * deployed domain with no CORS/localhost traps. */
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
+export type ApiErrorKind = "auth" | "validation" | "domain" | "network" | "timeout" | "server" | "http";
+
+export type ApiFieldError = { field: string; message: string };
+
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  kind: ApiErrorKind;
+  /** Machine code parsed from the backend's "code: message" domain detail, when present. */
+  code?: string;
+  /** Per-field messages from a FastAPI 422 array detail, when present. */
+  fields?: ApiFieldError[];
+  constructor(
+    status: number,
+    message: string,
+    opts?: { kind?: ApiErrorKind; code?: string; fields?: ApiFieldError[] }
+  ) {
     super(message);
     this.status = status;
+    this.kind = opts?.kind ?? kindForStatus(status);
+    this.code = opts?.code;
+    this.fields = opts?.fields;
   }
 }
+
+function kindForStatus(status: number): ApiErrorKind {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 422) return "validation";
+  if (status >= 500) return "server";
+  return "http";
+}
+
+/* Central session-expiry hook. Registered once by <SessionHandler/> in the
+ * root layout: any 401 outside the login page stashes returnTo and redirects
+ * to /login?next=…&expired=1. Page-level catches remain as a second net. */
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function notifyUnauthorized(status: number): void {
+  if (status !== 401 || !unauthorizedHandler) return;
+  if (typeof window === "undefined") return;
+  if (window.location.pathname.startsWith("/login")) return;
+  unauthorizedHandler();
+}
+
+const REQUEST_TIMEOUT_MS = 25_000;
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -27,33 +67,84 @@ async function requestOnce<T>(path: string, method: Method, body?: unknown): Pro
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random()}`;
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    credentials: "include",
-    cache: "no-store",
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (res.status === 204) return undefined as T;
-  const textBody = await res.text();
-  let data: Record<string, unknown> = {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
   try {
-    data = JSON.parse(textBody) as Record<string, unknown>;
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      credentials: "include",
+      cache: "no-store",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(0, "The server took too long to respond. Check your connection and try again.", {
+        kind: "timeout",
+      });
+    }
+    throw new ApiError(0, "Could not reach the Ascend server. Check your connection and try again.", {
+      kind: "network",
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 204) return undefined as T;
+  let textBody = "";
+  try {
+    textBody = await res.text();
   } catch {
-    /* plain-text error body (e.g. proxy 500) — handled below */
+    /* body read failed — fall through to status-based handling */
+  }
+  let data: Record<string, unknown> = {};
+  let parsedJson = false;
+  try {
+    const parsed: unknown = JSON.parse(textBody);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      data = parsed as Record<string, unknown>;
+      parsedJson = true;
+    }
+  } catch {
+    /* plain-text/HTML body (backend or proxy 500) — handled below */
   }
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    if (typeof data?.detail === "string") {
-      detail = data.detail;
-    } else if (Array.isArray(data?.detail)) {
+    let message = `Request failed (${res.status})`;
+    let code: string | undefined;
+    let fields: ApiFieldError[] | undefined;
+    let kind = kindForStatus(res.status);
+    const detail = data?.detail;
+    if (typeof detail === "string") {
+      const match = /^([a-z][a-z_]*_[a-z_]+):\s+(.+)$/.exec(detail);
+      if (match) {
+        code = match[1];
+        message = match[2];
+        kind = res.status === 422 ? "validation" : "domain";
+      } else {
+        message = detail;
+      }
+    } else if (Array.isArray(detail)) {
       // FastAPI validation errors: [{loc, msg, type}, ...]
-      const first = data.detail[0] as { msg?: unknown } | undefined;
-      if (first && typeof first.msg === "string") detail = first.msg;
-    } else if (textBody.trim()) {
-      detail = textBody.trim().slice(0, 200);
+      fields = [];
+      for (const item of detail as Array<{ loc?: unknown; msg?: unknown }>) {
+        const msg = typeof item?.msg === "string" ? item.msg : "Invalid value";
+        const loc = Array.isArray(item?.loc) ? item.loc.filter((p) => p !== "body") : [];
+        fields.push({ field: loc.join(".") || "value", message: msg });
+      }
+      if (fields.length > 0) message = fields[0].message;
+      kind = "validation";
+    } else if (res.status >= 500) {
+      message = "The server ran into a problem. Your saved data is safe — try again in a moment.";
+    } else if (textBody.trim() && !textBody.trimStart().startsWith("<")) {
+      message = textBody.trim().slice(0, 200);
     }
-    throw new ApiError(res.status, detail);
+    const error = new ApiError(res.status, message, { kind, code, fields });
+    notifyUnauthorized(res.status);
+    throw error;
+  }
+  if (!parsedJson) {
+    throw new ApiError(res.status, "Received an unexpected response from the server.", { kind: "server" });
   }
   return data as T;
 }

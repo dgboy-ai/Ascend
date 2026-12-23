@@ -103,26 +103,41 @@ export default function GlobalError({
           >
             Open Ascend
           </a>
-          <p
-            style={{
-              margin: "24px 0 0",
-              width: "100%",
-              boxSizing: "border-box",
-              borderRadius: 12,
-              border: "1px solid #e2e8f0",
-              background: "#f8fafc",
-              padding: "10px 12px",
-              fontFamily: "ui-monospace, monospace",
-              fontSize: 11,
-              lineHeight: 1.5,
-              color: "#64748b",
-              wordBreak: "break-word",
-              textAlign: "left",
-            }}
-          >
-            {error.message}
-            {error.digest ? `\nID: ${error.digest}` : ""}
-          </p>
+          <details style={{ marginTop: 24, width: "100%", textAlign: "left" }}>
+            <summary
+              style={{
+                cursor: "pointer",
+                textAlign: "center",
+                fontSize: 11,
+                fontWeight: 800,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "#94a3b8",
+              }}
+            >
+              Technical detail
+            </summary>
+            <p
+              style={{
+                margin: "10px 0 0",
+                width: "100%",
+                boxSizing: "border-box",
+                borderRadius: 12,
+                border: "1px solid #e2e8f0",
+                background: "#f8fafc",
+                padding: "10px 12px",
+                fontFamily: "ui-monospace, monospace",
+                fontSize: 11,
+                lineHeight: 1.5,
+                color: "#64748b",
+                wordBreak: "break-word",
+                textAlign: "left",
+              }}
+            >
+              {error.message}
+              {error.digest ? `\nID: ${error.digest}` : ""}
+            </p>
+          </details>
         </main>
       </body>
     </html>

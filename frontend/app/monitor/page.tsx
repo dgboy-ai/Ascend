@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 
 import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { useIstNow } from "@/components/IstClock";
 import {
   ApiError,
@@ -96,10 +97,13 @@ export default function MonitorPage() {
   const [pending, setPending] = useState<PendingMission[]>([]);
   const [protections, setProtections] = useState<ProtectionPayload[]>([]);
   const [backlog, setBacklog] = useState<BacklogItemPayload[]>([]);
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<"metrics" | "missions" | "reports" | "pending" | "protections" | "backlog", ErrorInfo>>>({});
   const [infoModal, setInfoModal] = useState<"commitment" | "communication" | "protection" | null>(null);
   const [reportModal, setReportModal] = useState<ReportView | null>(null);
 
   const load = useCallback(async () => {
+    setError(null);
+    const names = ["metrics", "missions", "reports", "pending", "protections", "backlog"] as const;
     const results = await Promise.allSettled([
       getMetricsOverview(),
       getMissionHistory(90),
@@ -110,19 +114,28 @@ export default function MonitorPage() {
     ]);
     const [m, hist, reps, pend, prot, back] = results;
     if (m.status === "fulfilled") setMetrics(m.value);
-    if (hist.status === "fulfilled") setMissions(hist.value.missions);
-    if (reps.status === "fulfilled") setReports(reps.value.reports);
-    if (pend.status === "fulfilled") setPending(pend.value.pending);
-    if (prot.status === "fulfilled") setProtections(prot.value.history);
-    if (back.status === "fulfilled") setBacklog(back.value.backlog);
-    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-    if (rejected) {
-      const err = rejected.reason;
-      if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      else setError(err instanceof Error ? err.message : "Some Monitor data could not load.");
+    if (hist.status === "fulfilled") setMissions(Array.isArray(hist.value.missions) ? hist.value.missions : []);
+    if (reps.status === "fulfilled") setReports(Array.isArray(reps.value.reports) ? reps.value.reports : []);
+    if (pend.status === "fulfilled") setPending(Array.isArray(pend.value.pending) ? pend.value.pending : []);
+    if (prot.status === "fulfilled") setProtections(Array.isArray(prot.value.history) ? prot.value.history : []);
+    if (back.status === "fulfilled") setBacklog(Array.isArray(back.value.backlog) ? back.value.backlog : []);
+    const errs: Partial<Record<(typeof names)[number], ErrorInfo>> = {};
+    results.forEach((r, i) => {
+      if (r.status === "rejected") errs[names[i]] = errorInfo(r.reason, "Some Monitor data could not load.");
+    });
+    setSectionErrors(errs);
+    if (results.some((r) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 401)) {
+      router.replace("/login");
     }
     setLoading(false);
   }, [router]);
+
+  function retryLoad() {
+    setLoading(true);
+    setSectionErrors({});
+    setError(null);
+    void load();
+  }
 
   useEffect(() => {
     void load();
@@ -131,7 +144,7 @@ export default function MonitorPage() {
   const todayKey = now ? istDateKey(now) : null;
   const protectedDates = useMemo(() => {
     const set = new Set<string>();
-    for (const p of protections) for (const d of p.covered_dates) set.add(d);
+    for (const p of protections) for (const d of p.covered_dates ?? []) set.add(d);
     return set;
   }, [protections]);
   const missionByDate = useMemo(() => {
@@ -158,7 +171,7 @@ export default function MonitorPage() {
         extra_work_status?: string;
       };
       setReportModal({
-        outcome: p.outcome ?? data.outcome,
+        outcome: p.outcome ?? data.outcome ?? "—",
         elapsed_minutes: p.elapsed_minutes_actual ?? data.elapsed_minutes,
         extraWork: p.extra_work_status,
         assignments: p.assignments ?? [],
@@ -171,6 +184,8 @@ export default function MonitorPage() {
   const season = metrics?.season ?? null;
   const plannedDays = season?.planned_eligible_days ?? null;
   const seasonProgress = plannedDays && metrics ? Math.min(1, metrics.season_day / plannedDays) : null;
+  const failedSectionNames = Object.keys(sectionErrors);
+  const firstSectionError = failedSectionNames.length > 0 ? sectionErrors[failedSectionNames[0] as keyof typeof sectionErrors] : undefined;
 
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
@@ -193,6 +208,17 @@ export default function MonitorPage() {
 
           {error ? (
             <p role="alert" className="mt-4 rounded-[14px] border-2 border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-semibold text-red-700">{error}</p>
+          ) : null}
+
+          {!loading && firstSectionError ? (
+            <div className="mt-4">
+              <ErrorStateSection
+                info={firstSectionError}
+                title="Some sections couldn’t load"
+                body={`Couldn’t load: ${failedSectionNames.join(", ")}. Sections below show only data that did load — failures are marked where they happen.`}
+                onRetry={retryLoad}
+              />
+            </div>
           ) : null}
 
           <div className="mt-4 grid grid-cols-3 gap-1 rounded-[15px] border-2 border-slate-200 bg-[#eef2f7] p-1" role="tablist" aria-label="Monitor sections">
@@ -261,16 +287,16 @@ export default function MonitorPage() {
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <button type="button" onClick={() => setInfoModal("commitment")} className="rounded-[18px] border-2 border-[#f5d9a8] bg-gradient-to-br from-[#fff6e8] to-white p-4 text-left shadow-[0_8px_20px_rgba(217,164,65,0.14)] active:scale-[0.98]">
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#ea580c]">Commitment streak</span>
-                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{metrics?.commitment_streak.current ?? 0}</span>
+                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.commitment_streak?.current ?? 0)}</span>
                   <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
-                    days{metrics?.commitment_streak.last_date ? ` · last ${metrics.commitment_streak.last_date}` : ""}
+                    days{metrics?.commitment_streak?.last_date ? ` · last ${metrics.commitment_streak.last_date}` : ""}
                   </span>
                 </button>
                 <button type="button" onClick={() => setInfoModal("communication")} className="rounded-[18px] border-2 border-[#9adbb5] bg-gradient-to-br from-[#eefaf1] to-white p-4 text-left shadow-[0_8px_20px_rgba(20,128,74,0.12)] active:scale-[0.98]">
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#12805c]">Communication streak</span>
-                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{metrics?.communication_streak.current ?? 0}</span>
+                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.communication_streak?.current ?? 0)}</span>
                   <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
-                    days{metrics?.communication_streak.last_date ? ` · last ${metrics.communication_streak.last_date}` : ""}
+                    days{metrics?.communication_streak?.last_date ? ` · last ${metrics.communication_streak.last_date}` : ""}
                   </span>
                 </button>
               </div>
@@ -314,7 +340,9 @@ export default function MonitorPage() {
             <>
               <h2 className="mt-5 font-display text-[17px] font-extrabold text-[#0b1b3a]">Mission History</h2>
               <div className="mt-3 space-y-2.5">
-                {missions.length === 0 ? (
+                {sectionErrors.missions ? (
+                  <ErrorStateSection info={sectionErrors.missions} title="Mission history couldn’t load" onRetry={retryLoad} />
+                ) : missions.length === 0 ? (
                   <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No missions yet.</p>
                 ) : (
                   missions.map((m) => (
@@ -340,7 +368,9 @@ export default function MonitorPage() {
 
               <h2 className="mt-7 font-display text-[17px] font-extrabold text-[#0b1b3a]">Daily Reports</h2>
               <div className="mt-3 space-y-2.5">
-                {reports.length === 0 ? (
+                {sectionErrors.reports ? (
+                  <ErrorStateSection info={sectionErrors.reports} title="Daily reports couldn’t load" onRetry={retryLoad} />
+                ) : reports.length === 0 ? (
                   <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No reports yet — finish a mission to generate one.</p>
                 ) : (
                   reports.map((r) => {
@@ -371,10 +401,12 @@ export default function MonitorPage() {
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Accountability</h2>
                   <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11px] font-extrabold text-slate-500">
-                    {metrics?.confirmed_avoidable_dates.length ?? 0} avoidable day(s)
+                    {sectionErrors.metrics ? "—" : (metrics?.confirmed_avoidable_dates?.length ?? 0)} avoidable day(s)
                   </span>
                 </div>
-                {(metrics?.active_episodes ?? []).length === 0 ? (
+                {sectionErrors.metrics ? (
+                  <ErrorStateSection info={sectionErrors.metrics} title="Accountability couldn’t load" onRetry={retryLoad} />
+                ) : (metrics?.active_episodes ?? []).length === 0 ? (
                   <p className="mt-2 text-[13px] font-medium leading-relaxed text-slate-500">No active episodes. When they trigger, they appear here with exactly how to restore.</p>
                 ) : (
                   (metrics?.active_episodes ?? []).map((ep) => (
@@ -394,7 +426,9 @@ export default function MonitorPage() {
 
               <section className={`${cardCls} mt-3`}>
                 <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Backlog</h2>
-                {backlog.length === 0 ? (
+                {sectionErrors.backlog ? (
+                  <ErrorStateSection info={sectionErrors.backlog} title="Backlog couldn’t load" onRetry={retryLoad} />
+                ) : backlog.length === 0 ? (
                   <p className="mt-2 text-[13px] font-medium text-slate-500">No outstanding commitments. Incomplete days land here and clear when their recovery is validated.</p>
                 ) : (
                   <ul className="mt-2.5 space-y-2">
@@ -404,7 +438,7 @@ export default function MonitorPage() {
                           <span className="block truncate font-display text-[13.5px] font-extrabold text-[#102243]">{item.campaign_title}</span>
                           <span className="block text-[11.5px] font-medium text-slate-400">
                             since {item.created_at ? prettyDate(item.created_at.slice(0, 10)) : "—"}
-                            {item.deferrals.length > 0 ? ` · deferred ×${item.deferrals.length}` : ""}
+                            {(item.deferrals?.length ?? 0) > 0 ? ` · deferred ×${item.deferrals?.length ?? 0}` : ""}
                           </span>
                         </span>
                         <span className="shrink-0 rounded-full bg-[#f1eafe] px-2.5 py-1 text-[11px] font-extrabold text-[#6d3df5]">Recovery</span>
@@ -419,7 +453,9 @@ export default function MonitorPage() {
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Protected Time</h2>
                   <button type="button" onClick={() => setInfoModal("protection")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">How it works</button>
                 </div>
-                {protections.length === 0 ? (
+                {sectionErrors.protections ? (
+                  <ErrorStateSection info={sectionErrors.protections} title="Protected Time couldn’t load" onRetry={retryLoad} />
+                ) : protections.length === 0 ? (
                   <p className="mt-2 text-[13px] font-medium text-slate-500">No protected days recorded. Activate protection from Settings when exams or college need the day.</p>
                 ) : (
                   <ul className="mt-2.5 space-y-2">
@@ -427,7 +463,7 @@ export default function MonitorPage() {
                       <li key={p.id} className="flex items-center justify-between gap-2 rounded-[12px] border border-slate-200 bg-slate-50/70 px-3 py-2.5">
                         <span className="min-w-0">
                           <span className="block truncate font-display text-[13.5px] font-extrabold capitalize text-[#102243]">{p.reason_category}</span>
-                          <span className="block text-[11.5px] font-medium text-slate-400">{p.covered_dates.join(", ")}</span>
+                          <span className="block text-[11.5px] font-medium text-slate-400">{(p.covered_dates ?? []).join(", ")}</span>
                         </span>
                         <span className="shrink-0 rounded-full bg-[#dcf5e3] px-2.5 py-1 text-[11px] font-extrabold text-[#12805c]">{p.deactivated_by ?? "Active"}</span>
                       </li>
@@ -458,8 +494,8 @@ export default function MonitorPage() {
                   "One operational date excused by you (holiday, examination, assignment, college). It pauses streaks and the season counter, shifts the season deadline, and never counts as a failure. Activate it from Settings before the day begins."}
               </p>
               <p className="mt-3 rounded-[12px] bg-[#eef2f7] px-3 py-2.5 font-display text-[13px] font-extrabold text-[#102243]">
-                {infoModal === "commitment" && `Current: ${metrics?.commitment_streak.current ?? 0} day(s)`}
-                {infoModal === "communication" && `Current: ${metrics?.communication_streak.current ?? 0} day(s)`}
+                {infoModal === "commitment" && `Current: ${metrics?.commitment_streak?.current ?? 0} day(s)`}
+                {infoModal === "communication" && `Current: ${metrics?.communication_streak?.current ?? 0} day(s)`}
                 {infoModal === "protection" && `${protections.length} protected interval(s) on record`}
               </p>
             </div>

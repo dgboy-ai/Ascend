@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import {
   ApiError,
   getNotifications,
@@ -18,10 +19,11 @@ import {
 } from "@/lib/api";
 
 function kindTile(kind: string): { bg: string; glyph: string } {
-  if (kind.includes("unstarted")) return { bg: "bg-[#e8f0fe] text-[#2456e6]", glyph: "▶" };
-  if (kind.includes("unfinished")) return { bg: "bg-[#fff6e8] text-[#d97706]", glyph: "◷" };
-  if (kind.includes("protection")) return { bg: "bg-[#dcf5e3] text-[#12805c]", glyph: "⛨" };
-  if (kind.includes("recovery") || kind.includes("backlog")) return { bg: "bg-[#f1eafe] text-[#6d3df5]", glyph: "↺" };
+  const k = typeof kind === "string" ? kind : "";
+  if (k.includes("unstarted")) return { bg: "bg-[#e8f0fe] text-[#2456e6]", glyph: "▶" };
+  if (k.includes("unfinished")) return { bg: "bg-[#fff6e8] text-[#d97706]", glyph: "◷" };
+  if (k.includes("protection")) return { bg: "bg-[#dcf5e3] text-[#12805c]", glyph: "⛨" };
+  if (k.includes("recovery") || k.includes("backlog")) return { bg: "bg-[#f1eafe] text-[#6d3df5]", glyph: "↺" };
   return { bg: "bg-[#eef2f7] text-slate-500", glyph: "●" };
 }
 
@@ -31,16 +33,24 @@ export default function NotificationsPage() {
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
+  const [failedNote, setFailedNote] = useState<NotificationPayload | null>(null);
+  const [busyMarkAll, setBusyMarkAll] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const data = await getNotifications(100);
-      setRows(data.notifications);
-      setUnread(data.unread_count);
+      setRows(Array.isArray(data.notifications) ? data.notifications : []);
+      setUnread(typeof data.unread_count === "number" ? data.unread_count : 0);
       setError(null);
+      setLoadError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      else setError(err instanceof Error ? err.message : "Could not load notifications.");
+      else {
+        const info = errorInfo(err, "Could not load notifications.");
+        setError(info.message);
+        setLoadError(info);
+      }
     } finally {
       setLoading(false);
     }
@@ -56,18 +66,26 @@ export default function NotificationsPage() {
       const updated = await markNotificationRead(note.id);
       setRows((rs) => rs.map((r) => (r.id === note.id ? updated : r)));
       setUnread((u) => Math.max(0, u - 1));
-    } catch {
-      /* keep list as-is */
+      setFailedNote(null);
+      setError(null);
+    } catch (err) {
+      setFailedNote(note);
+      setError(errorInfo(err, "Couldn’t mark this notification read.").message);
     }
   }
 
   async function markAll() {
+    if (busyMarkAll) return;
+    setBusyMarkAll(true);
     try {
       await readAllNotifications();
       setRows((rs) => rs.map((r) => ({ ...r, read_at: r.read_at ?? new Date().toISOString() })));
       setUnread(0);
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not mark all read.");
+      setError(errorInfo(err, "Could not mark all read.").message);
+    } finally {
+      setBusyMarkAll(false);
     }
   }
 
@@ -77,22 +95,45 @@ export default function NotificationsPage() {
       subtitle={unread > 0 ? `${unread} unread` : "Reminders and important updates"}
     >
       {error ? (
-        <p role="alert" className="mt-4 rounded-[14px] border-2 border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-semibold text-red-700">{error}</p>
+        <p role="alert" className="mt-4 rounded-[14px] border-2 border-red-200 bg-red-50 px-4 py-3 text-[13.5px] font-semibold text-red-700">
+          {error}
+          {failedNote ? (
+            <button
+              type="button"
+              onClick={() => void openItem(failedNote)}
+              className="ml-2 font-display font-extrabold text-[#2456e6] underline underline-offset-2"
+            >
+              Retry
+            </button>
+          ) : null}
+        </p>
       ) : null}
 
       {rows.some((r) => !r.read_at) ? (
         <button
           type="button"
+          disabled={busyMarkAll}
           onClick={() => void markAll()}
-          className="mt-4 min-h-[44px] rounded-[12px] border-2 border-slate-300 bg-white px-4 font-display text-[13px] font-extrabold text-slate-600 active:bg-slate-50"
+          className="mt-4 min-h-[44px] rounded-[12px] border-2 border-slate-300 bg-white px-4 font-display text-[13px] font-extrabold text-slate-600 active:bg-slate-50 disabled:opacity-60"
         >
-          Mark all read
+          {busyMarkAll ? "Marking…" : "Mark all read"}
         </button>
       ) : null}
 
       <div className="mt-4 space-y-3">
         {loading ? (
           <p className="py-8 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+        ) : loadError && rows.length === 0 ? (
+          <ErrorStateSection
+            info={loadError}
+            title="Notifications couldn’t load"
+            body="Your notifications couldn’t be loaded, so this list is paused rather than showing a misleading “All clear”."
+            onRetry={() => {
+              setLoading(true);
+              setLoadError(null);
+              void load();
+            }}
+          />
         ) : rows.length === 0 ? (
           <div className="rounded-[20px] border-2 border-dashed border-slate-300 bg-white/70 px-5 py-10 text-center">
             <p className="font-display text-[16px] font-extrabold text-[#102243]">All clear</p>

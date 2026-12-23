@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import {
   ApiError,
   activateProtection,
@@ -65,6 +66,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [confirmComplete, setConfirmComplete] = useState(false);
+  const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
   const [resetPassword, setResetPassword] = useState("");
   const [resetConfirm, setResetConfirm] = useState("");
 
@@ -77,11 +79,12 @@ export default function SettingsPage() {
       ]);
       setSettings(s);
       setCurrent(cur.current);
-      setHistory(hist.history);
+      setHistory(Array.isArray(hist.history) ? hist.history : []);
       setError(null);
+      setLoadError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
-      else setError(err instanceof Error ? err.message : "Could not load settings.");
+      else setLoadError(errorInfo(err, "Could not load settings."));
     } finally {
       setLoading(false);
     }
@@ -126,27 +129,57 @@ export default function SettingsPage() {
     setBusy(true);
     setError(null);
     try {
-      const [boot, profile, journal, hist, reports, notes] = await Promise.all([
-        getBootstrap(),
-        getProfile(),
-        getJournal({ limit: 500 }),
-        getMissionHistory(200),
-        getReports(200),
-        getNotifications(200),
-      ]);
-      const blob = new Blob(
-        [JSON.stringify({ exported_at: new Date().toISOString(), bootstrap: boot, profile, journal: journal.entries, history: hist.missions, reports: reports.reports, notifications: notes.notifications }, null, 2)],
-        { type: "application/json" }
-      );
+      const tasks = [
+        ["account", () => getBootstrap()],
+        ["profile", () => getProfile()],
+        ["journal", () => getJournal({ limit: 500 })],
+        ["history", () => getMissionHistory(200)],
+        ["reports", () => getReports(200)],
+        ["notifications", () => getNotifications(200)],
+      ] as const;
+      const results = await Promise.allSettled(tasks.map(([, runTask]) => runTask()));
+      const value = <T,>(i: number): T | undefined =>
+        results[i].status === "fulfilled" ? (results[i].value as T) : undefined;
+      const failed = tasks
+        .filter((_, i) => results[i].status === "rejected")
+        .map(([name]) => name);
+      if (failed.length === tasks.length) {
+        throw results[0].status === "rejected" ? results[0].reason : new Error("Export failed.");
+      }
+      if (results.some((r) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 401)) {
+        router.replace("/login");
+        return;
+      }
+      const boot = value<Awaited<ReturnType<typeof getBootstrap>>>(0);
+      const profile = value<Awaited<ReturnType<typeof getProfile>>>(1);
+      const journal = value<Awaited<ReturnType<typeof getJournal>>>(2);
+      const hist = value<Awaited<ReturnType<typeof getMissionHistory>>>(3);
+      const reports = value<Awaited<ReturnType<typeof getReports>>>(4);
+      const notes = value<Awaited<ReturnType<typeof getNotifications>>>(5);
+      const payload: Record<string, unknown> = {
+        exported_at: new Date().toISOString(),
+        bootstrap: boot ?? null,
+        profile: profile ?? null,
+        journal: journal?.entries ?? [],
+        history: hist?.missions ?? [],
+        reports: reports?.reports ?? [],
+        notifications: notes?.notifications ?? [],
+      };
+      if (failed.length > 0) payload.incomplete_sources = failed;
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `ascend-export-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice("Export downloaded.");
+      setNotice(
+        failed.length > 0
+          ? `Export downloaded, but incomplete — could not load: ${failed.join(", ")}.`
+          : "Export downloaded."
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed.");
+      setError(errorInfo(err, "Export failed.").message);
     } finally {
       setBusy(false);
     }
@@ -156,6 +189,25 @@ export default function SettingsPage() {
     return (
       <SubPage title="Settings" subtitle="Routine, protection and account">
         <p className="mt-10 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+      </SubPage>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SubPage title="Settings" subtitle="Routine, protection and account">
+        <div className="mt-5">
+          <ErrorStateSection
+            info={loadError}
+            title="Settings couldn’t load"
+            body="Settings, protection status and history couldn’t be loaded, so this page is paused rather than showing misleading defaults."
+            onRetry={() => {
+              setLoading(true);
+              setLoadError(null);
+              void load();
+            }}
+          />
+        </div>
       </SubPage>
     );
   }
@@ -253,7 +305,7 @@ export default function SettingsPage() {
               Protected today · {current.reason_category}
             </p>
             <p className="mt-1 text-[12.5px] font-medium text-slate-500">
-              Covers {current.covered_dates.join(", ")} · expires {current.planned_expiry ? new Date(current.planned_expiry).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}
+              Covers {(current.covered_dates ?? []).join(", ")} · expires {current.planned_expiry ? new Date(current.planned_expiry).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}
             </p>
             <label className="mt-4 block">
               <span className={labelCls}>Renewal reason (required, short)</span>
@@ -310,7 +362,7 @@ export default function SettingsPage() {
           <ul className="mt-4 space-y-1.5 border-t-2 border-slate-100 pt-3">
             {history.slice(0, 6).map((h) => (
               <li key={h.id} className="flex items-center justify-between gap-2 text-[12.5px]">
-                <span className="font-bold capitalize text-slate-600">{h.reason_category} · {h.covered_dates.join(", ")}</span>
+                <span className="font-bold capitalize text-slate-600">{h.reason_category} · {(h.covered_dates ?? []).join(", ")}</span>
                 <span className="shrink-0 font-semibold text-slate-400">{h.deactivated_by ?? "active"}</span>
               </li>
             ))}

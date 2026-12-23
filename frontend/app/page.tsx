@@ -6,6 +6,16 @@ import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
 import { ElapsedLabel, IstClock } from "@/components/IstClock";
 import {
+  ErrorInline,
+  ErrorStateFull,
+  ErrorStateSection,
+  errorInfo,
+  friendlyBody,
+  friendlyTitle,
+  type ErrorInfo,
+} from "@/components/ErrorState";
+import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
+import {
   ApiError,
   amendAttempt,
   completeSeason,
@@ -213,6 +223,7 @@ const ICONS: Record<string, () => React.ReactNode> = {
   dsa: () => <CodeIcon />,
   ai: () => <LayersIcon />,
   comm: () => <ChatIcon />,
+  recovery: () => <ChatIcon />,
 };
 
 /* ---------- Page ---------- */
@@ -226,7 +237,7 @@ export default function TodayPage() {
   const [validated, setValidated] = useState<Record<string, { yesCount: number }>>({});
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [bootstrapping, setBootstrapping] = useState(true);
-  const [bootstrapError, setBootstrapError] = useState<{ status: number; message: string } | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<ErrorInfo | null>(null);
   const [seasonStartsOn, setSeasonStartsOn] = useState<string | null>(null);
   const [completedSeason, setCompletedSeason] = useState<CompletedSeason | null>(null);
   const [todayDate, setTodayDate] = useState<string | null>(null);
@@ -242,6 +253,20 @@ export default function TodayPage() {
   const [apiAssignmentIds, setApiAssignmentIds] = useState<Record<string, string>>({});
   const [apiCovered, setApiCovered] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
+  const [failedRetry, setFailedRetry] = useState<(() => void) | null>(null);
+  const [modalError, setModalError] = useState<ErrorInfo | null>(null);
+  const [submittingValidation, setSubmittingValidation] = useState(false);
+  const pendingSubmitRef = useRef<boolean[] | null>(null);
+  const [sideLoadError, setSideLoadError] = useState<string | null>(null);
+  const [restoredNote, setRestoredNote] = useState(false);
+  const [finishSavedOffline, setFinishSavedOffline] = useState(false);
+
+  function setBusy(name: string | null) {
+    busyRef.current = name;
+    setBusyAction(name);
+  }
   const [plannedTotalMinutes, setPlannedTotalMinutes] = useState(270);
   const [recoveryCommitment, setRecoveryCommitment] = useState<CommitmentDef | null>(null);
 
@@ -295,11 +320,40 @@ export default function TodayPage() {
   const [answers, setAnswers] = useState<boolean[]>([]);
   const [result, setResult] = useState<{ pass: boolean; yesCount: number } | null>(null);
 
+  // Stash in-progress validation answers so a session-expiry redirect
+  // resumes exactly here after re-login (device-local, cleared on submit).
+  useEffect(() => {
+    if (activeId && !result) {
+      stashUnsaved("today-validation", {
+        assignmentId: apiAssignmentIds[activeId],
+        commitmentId: activeId,
+        answers,
+        step,
+        amendMode,
+        amendReason,
+      });
+    }
+  }, [activeId, answers, step, amendMode, amendReason, result, apiAssignmentIds]);
+
   // Finish review + report modal
   const [showFinish, setShowFinish] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [finishExtraWork, setFinishExtraWork] = useState<"yes" | "no" | "not-indicated">("not-indicated");
 
+
+  async function loadSideData() {
+    try {
+      const [pend, back] = await Promise.all([
+        getPendingReconciliation(),
+        getBacklog("outstanding", 20),
+      ]);
+      setPendingRecon(Array.isArray(pend.pending) ? pend.pending : []);
+      setBacklogItems(Array.isArray(back.backlog) ? back.backlog : []);
+      setSideLoadError(null);
+    } catch (err) {
+      setSideLoadError(errorInfo(err, "Reconciliation and backlog could not be loaded.").message);
+    }
+  }
 
   async function loadToday() {
     try {
@@ -311,16 +365,31 @@ export default function TodayPage() {
       } else if (boot.today) {
         setTodayDate(boot.today.operational_date);
         applyToday(boot.today, boot.user.display_name);
-        try {
-          const [pend, back] = await Promise.all([
-            getPendingReconciliation(),
-            getBacklog("outstanding", 20),
-          ]);
-          setPendingRecon(pend.pending);
-          setBacklogItems(back.backlog);
-        } catch {
-          /* reconciliation/backlog are best-effort side loads */
+        // Restore validation answers stashed before a session-expiry redirect.
+        const stash = readUnsaved<{
+          assignmentId?: string;
+          commitmentId?: string;
+          answers?: boolean[];
+          step?: number;
+          amendMode?: boolean;
+          amendReason?: string;
+        }>("today-validation");
+        if (stash?.assignmentId && stash.commitmentId) {
+          const stillOpen = boot.today.assignments.some(
+            (a) => a.id === stash.assignmentId && a.status !== "validated"
+          );
+          if (stillOpen) {
+            setActiveId(stash.commitmentId);
+            setAnswers(Array.isArray(stash.answers) ? stash.answers : []);
+            setStep(typeof stash.step === "number" ? Math.min(2, stash.step) : 0);
+            setAmendMode(Boolean(stash.amendMode));
+            setAmendReason(stash.amendReason ?? "");
+            setRestoredNote(true);
+          } else {
+            clearUnsaved("today-validation");
+          }
         }
+        await loadSideData();
       } else if (boot.completed_season) {
         setCompletedSeason(boot.completed_season);
         if (boot.user.display_name) {
@@ -336,10 +405,9 @@ export default function TodayPage() {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
         } else {
-          setBootstrapError({
-            status: err instanceof ApiError ? err.status : 0,
-            message: err instanceof Error ? err.message : "Could not load today's mission from the server.",
-          });
+          setBootstrapError(
+            errorInfo(err, "Could not load today's mission from the server.")
+          );
         }
     } finally {
       setBootstrapping(false);
@@ -355,12 +423,18 @@ export default function TodayPage() {
     const dispositions = mission.assignments
       .filter((a) => a.status !== "validated")
       .map((a) => ({ assignment_id: a.id, disposition: reconChoices[a.id] ?? "missed" }));
+    if (busyRef.current) return;
+    setBusy("reconcile");
     try {
       await reconcileMission(mission.mission_id, dispositions);
       setApiError(null);
+      setFailedRetry(null);
       await loadToday();
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Reconciliation failed.");
+      setApiError(errorInfo(err, "Reconciliation failed.").message);
+      setFailedRetry(() => () => void reconcileOne(mission));
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -369,25 +443,37 @@ export default function TodayPage() {
       setApiError("Add a short reason to defer this recovery.");
       return;
     }
+    if (busyRef.current) return;
+    setBusy("defer");
     try {
       await deferRecovery(deferReason.trim());
       setShowDefer(false);
       setDeferReason("");
       setApiError(null);
+      setFailedRetry(null);
       await loadToday();
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Could not defer recovery.");
+      setApiError(errorInfo(err, "Could not defer recovery.").message);
+      setFailedRetry(() => () => void saveDeferral());
+    } finally {
+      setBusy(null);
     }
   }
 
   async function completeSeasonNow() {
+    if (busyRef.current) return;
+    setBusy("complete-season");
     try {
       await completeSeason();
       setConfirmCompleteSeason(false);
+      setFailedRetry(null);
       setBootstrapping(true);
       await loadToday();
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Could not complete the season.");
+      setApiError(errorInfo(err, "Could not complete the season.").message);
+      setFailedRetry(() => () => void completeSeasonNow());
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -499,27 +585,46 @@ export default function TodayPage() {
     pushModalHistory();
   }
   async function answer(value: boolean) {
-    if (!active) return;
+    if (!active || submittingValidation) return;
     const next = [...answers, value];
     if (step < 2) {
       setAnswers(next);
       setStep(step + 1);
       return;
     }
+    await submitAnswers(next);
+  }
+
+  async function submitAnswers(next: boolean[]) {
+    if (!active || submittingValidation) return;
     const assignmentId = apiAssignmentIds[active.id];
     if (!assignmentId) {
-      setApiError("Assignment is not available yet. Reload the page and try again.");
+      setModalError({
+        status: 0,
+        kind: "http",
+        message: "Assignment is not available yet. Reload the page and try again.",
+      });
       return;
     }
     if (amendMode && !amendReason.trim()) {
-      setApiError("Add a short reason for this amendment before answering.");
+      setModalError({
+        status: 0,
+        kind: "validation",
+        message: "Add a short reason for this amendment before answering.",
+      });
       return;
     }
+    pendingSubmitRef.current = next;
+    setSubmittingValidation(true);
+    setModalError(null);
     try {
       const res = amendMode
         ? await amendAttempt(assignmentId, next, amendReason.trim())
         : await submitAttempt(assignmentId, next);
+      pendingSubmitRef.current = null;
+      clearUnsaved("today-validation");
       setApiError(null);
+      setFailedRetry(null);
       setResult({ pass: res.passed, yesCount: res.pass_count });
       if (res.passed) {
         setValidated((v) => ({ ...v, [active.id]: { yesCount: res.pass_count } }));
@@ -535,18 +640,28 @@ export default function TodayPage() {
         }
       }
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Validation could not be saved.");
-      setResult({ pass: false, yesCount: next.filter(Boolean).length });
+      // Transport/server failure is NOT a failed validation: keep the modal
+      // open with an in-modal error and a retry of the same answers.
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setModalError(errorInfo(err, "Validation could not be saved."));
+    } finally {
+      setSubmittingValidation(false);
     }
   }
   function closeValidation() {
     setAmendMode(false);
     setAmendReason("");
+    setModalError(null);
+    clearUnsaved("today-validation");
     requestCloseTop();
   }
 
   function openFinish() {
     setFinishExtraWork(extraWork);
+    setModalError(null);
     setShowFinish(true);
     pushModalHistory();
   }
@@ -557,26 +672,42 @@ export default function TodayPage() {
   }
 
   async function startMission() {
-    if (startedAt || finishedAt) return;
+    if (startedAt || finishedAt || busyRef.current) return;
+    setBusy("start");
     try {
       const payload = await startToday();
       setApiError(null);
+      setFailedRetry(null);
       applyToday(payload);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
       } else {
-        setApiError(err instanceof Error ? err.message : "Could not start today's mission.");
+        setApiError(errorInfo(err, "Could not start today's mission.").message);
+        setFailedRetry(() => () => void startMission());
       }
+    } finally {
+      setBusy(null);
     }
   }
   async function confirmFinish() {
+    if (busyRef.current) return;
+    setBusy("finish");
     try {
       const extra = finishExtraWork === "yes" ? "additional_practice" : "not_indicated";
       await finishToday(extra, true);
       setApiError(null);
+      setFailedRetry(null);
       const boot = await getBootstrap().catch(() => null);
-      if (boot?.today) applyToday(boot.today, boot.user.display_name);
+      if (boot?.today) {
+        applyToday(boot.today, boot.user.display_name);
+        setFinishSavedOffline(false);
+      } else {
+        // Finish is saved server-side; only the reload failed. Show the
+        // report from local state with an honest note instead of nothing.
+        setFinishedAt(new Date().toISOString());
+        setFinishSavedOffline(true);
+      }
       setExtraWork(finishExtraWork);
       setShowFinish(false);
       setShowReport(true);
@@ -585,8 +716,11 @@ export default function TodayPage() {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
       } else {
-        setApiError(err instanceof Error ? err.message : "Could not finish the mission.");
+        setModalError(errorInfo(err, "Could not finish the mission."));
+        setFailedRetry(() => () => void confirmFinish());
       }
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -612,44 +746,20 @@ export default function TodayPage() {
   }
 
   if (bootstrapError) {
-    const title =
-      bootstrapError.status === 0
-        ? "Can't reach the server"
-        : bootstrapError.status >= 500
-          ? "Server error"
-          : "Couldn't load today";
-    const body =
-      bootstrapError.status === 0
-        ? "The Ascend backend isn't responding right now. Make sure it's running, then try again. Your saved data is safe on the server."
-        : bootstrapError.status >= 500
-          ? "The server hit an error loading today. Your saved data is safe — try again in a moment."
-          : "Today couldn't be loaded right now. Your saved data is safe — try again.";
     return (
       <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
         <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
           <SiteHeader />
-          <main className="flex flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
-            <span aria-hidden className="grid h-16 w-16 place-items-center rounded-[20px] border-2 border-red-200 bg-red-50 text-[28px] shadow-sm">
-              ⚠
-            </span>
-            <h1 className="mt-5 font-display text-[24px] font-extrabold leading-tight text-[#0b1b3a]">{title}</h1>
-            <p className="mt-2.5 max-w-[320px] text-[14px] font-medium leading-relaxed text-slate-500">{body}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setBootstrapping(true);
-                setBootstrapError(null);
-                void loadToday();
-              }}
-              className="mt-6 min-h-[52px] w-full rounded-[15px] bg-gradient-to-r from-[#2f6fed] to-[#2456e6] px-6 font-display text-[15px] font-extrabold text-white shadow-[0_10px_22px_rgba(36,86,230,0.35)] active:scale-[0.99]"
-            >
-              Try again
-            </button>
-            <p className="mt-5 w-full break-words rounded-[12px] border border-slate-200 bg-slate-50 px-3 py-2.5 text-left font-mono text-[11px] leading-relaxed text-slate-500">
-              {bootstrapError.status > 0 ? `HTTP ${bootstrapError.status} · ` : "Network · "}
-              {bootstrapError.message}
-            </p>
-          </main>
+          <ErrorStateFull
+            info={bootstrapError}
+            title={bootstrapError.status === 0 || bootstrapError.kind === "network" || bootstrapError.kind === "timeout" ? friendlyTitle(bootstrapError) : "Couldn't load today"}
+            body={friendlyBody(bootstrapError)}
+            onRetry={() => {
+              setBootstrapping(true);
+              setBootstrapError(null);
+              void loadToday();
+            }}
+          />
           <BottomNav active="Today" />
         </div>
       </div>
@@ -812,14 +922,24 @@ export default function TodayPage() {
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
             ) : null}
             {apiError ? (
-              <div role="alert" className="mt-3 flex items-center gap-3 rounded-xl border-2 border-red-200 bg-red-50 px-3.5 py-2.5">
-                <p className="flex-1 text-[13px] font-semibold text-red-700">{apiError}</p>
+              <div className="mt-3">
+                <ErrorInline
+                  info={{ status: 0, kind: "http", message: apiError }}
+                  onRetry={failedRetry ?? (() => void loadToday())}
+                />
+              </div>
+            ) : null}
+            {restoredNote ? (
+              <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#8fd0a8] bg-[#f0fbf3] px-3.5 py-2.5">
+                <p className="flex-1 text-[13px] font-semibold text-[#137547]">
+                  Restored your unsaved validation answers from before sign-in.
+                </p>
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
-                  className="min-h-[36px] shrink-0 rounded-lg border-2 border-red-200 bg-white px-3 font-display text-[12.5px] font-extrabold text-red-700"
+                  onClick={() => setRestoredNote(false)}
+                  className="min-h-[36px] shrink-0 rounded-lg border-2 border-[#8fd0a8] bg-white px-3 font-display text-[12.5px] font-extrabold text-[#137547]"
                 >
-                  Retry
+                  OK
                 </button>
               </div>
             ) : null}
@@ -838,7 +958,7 @@ export default function TodayPage() {
                     className="flex items-center gap-4 rounded-[18px] border-2 border-slate-200 bg-white px-5 py-5 shadow-[0_6px_18px_rgba(15,23,42,0.07)]"
                   >
                     <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[12px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
-                      {ICONS[c.id]()}
+                      {(ICONS[c.id] ?? ICONS.dsa)()}
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="font-display text-[15px] font-extrabold leading-[1.3] tracking-[-0.01em] text-[#102243]">{c.title}</h3>
@@ -889,6 +1009,17 @@ export default function TodayPage() {
               })}
             </div>
 
+            {sideLoadError ? (
+              <div className="mt-5">
+                <ErrorStateSection
+                  info={{ status: 0, kind: "http", message: sideLoadError }}
+                  title="Some panels couldn’t load"
+                  body="Reconciliation and backlog couldn’t be loaded. Your mission above is unaffected — retry to load them."
+                  onRetry={() => void loadSideData()}
+                />
+              </div>
+            ) : null}
+
             {pendingRecon.length > 0 ? (
               <section aria-label="Reconciliation needed" className="mt-5 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
                 <h3 className="font-display text-[16px] font-extrabold text-amber-900">Reconciliation needed</h3>
@@ -916,10 +1047,11 @@ export default function TodayPage() {
                     ))}
                     <button
                       type="button"
+                      disabled={busyAction === "reconcile"}
                       onClick={() => void reconcileOne(m)}
-                      className="mt-3 min-h-[44px] w-full rounded-[12px] bg-amber-500 font-display text-[13.5px] font-extrabold text-white active:scale-[0.99]"
+                      className="mt-3 min-h-[44px] w-full rounded-[12px] bg-amber-500 font-display text-[13.5px] font-extrabold text-white active:scale-[0.99] disabled:opacity-60"
                     >
-                      Reconcile {m.operational_date}
+                      {busyAction === "reconcile" ? "Reconciling…" : `Reconcile ${m.operational_date}`}
                     </button>
                   </div>
                 ))}
@@ -941,8 +1073,8 @@ export default function TodayPage() {
                       placeholder="Reason for deferring (required)"
                       aria-label="Deferral reason"
                     />
-                    <button type="button" onClick={() => void saveDeferral()} className="min-h-[46px] shrink-0 rounded-[12px] bg-[#6d3df5] px-4 font-display text-[13px] font-extrabold text-white">
-                      Defer
+                    <button type="button" disabled={busyAction === "defer"} onClick={() => void saveDeferral()} className="min-h-[46px] shrink-0 rounded-[12px] bg-[#6d3df5] px-4 font-display text-[13px] font-extrabold text-white disabled:opacity-60">
+                      {busyAction === "defer" ? "Deferring…" : "Defer"}
                     </button>
                   </div>
                 ) : (
@@ -961,11 +1093,12 @@ export default function TodayPage() {
                 </p>
                 <button
                   type="button"
+                  disabled={busyAction === "start"}
                   onClick={startMission}
-                  className="mt-3.5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4]"
+                  className="mt-3.5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4] disabled:opacity-60"
                 >
                   <PlayIcon />
-                  Start mission
+                  {busyAction === "start" ? "Starting…" : "Start mission"}
                 </button>
               </>
             ) : isFinished ? (
@@ -979,8 +1112,8 @@ export default function TodayPage() {
                 </button>
                 {confirmCompleteSeason ? (
                   <div className="mt-3 flex gap-2">
-                    <button type="button" onClick={() => void completeSeasonNow()} className="min-h-[48px] flex-1 rounded-[13px] bg-amber-500 font-display text-[14px] font-extrabold text-white">
-                      Yes, complete season now
+                    <button type="button" disabled={busyAction === "complete-season"} onClick={() => void completeSeasonNow()} className="min-h-[48px] flex-1 rounded-[13px] bg-amber-500 font-display text-[14px] font-extrabold text-white disabled:opacity-60">
+                      {busyAction === "complete-season" ? "Completing…" : "Yes, complete season now"}
                     </button>
                     <button type="button" onClick={() => setConfirmCompleteSeason(false)} className="min-h-[48px] rounded-[13px] border-2 border-slate-300 bg-white px-4 font-display text-[14px] font-extrabold text-slate-600">
                       Cancel
@@ -1069,12 +1202,23 @@ export default function TodayPage() {
                       ))}
                     </div>
                   </div>
+                  {modalError ? (
+                    <div className="mt-4">
+                      <ErrorInline
+                        info={modalError}
+                        onRetry={() => {
+                          const pending = pendingSubmitRef.current;
+                          if (pending) void submitAnswers(pending);
+                        }}
+                      />
+                    </div>
+                  ) : null}
                   <div className="mt-5 grid grid-cols-2 gap-3">
-                    <button type="button" onClick={() => answer(false)} className="h-[52px] rounded-xl border-[2.5px] border-slate-300 bg-white font-display text-[16px] font-extrabold text-[#102243] active:border-slate-400 active:bg-slate-50">
+                    <button type="button" disabled={submittingValidation} onClick={() => answer(false)} className="h-[52px] rounded-xl border-[2.5px] border-slate-300 bg-white font-display text-[16px] font-extrabold text-[#102243] active:border-slate-400 active:bg-slate-50 disabled:opacity-60">
                       No
                     </button>
-                    <button type="button" onClick={() => answer(true)} className="h-[52px] rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
-                      Yes
+                    <button type="button" disabled={submittingValidation} onClick={() => answer(true)} className="h-[52px] rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4] disabled:opacity-60">
+                      {submittingValidation ? "Saving…" : "Yes"}
                     </button>
                   </div>
                 </>
@@ -1144,7 +1288,7 @@ export default function TodayPage() {
               </div>
 
               <ul className="mt-3 space-y-2">
-                {COMMITMENTS.map((c) => {
+                {commitments.map((c) => {
                   const v = validated[c.id];
                   return (
                     <li
@@ -1152,7 +1296,7 @@ export default function TodayPage() {
                       className={`flex items-center gap-2.5 rounded-lg border-2 px-2.5 py-2 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}
                     >
                       <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
-                        {ICONS[c.id]()}
+                        {(ICONS[c.id] ?? ICONS.dsa)()}
                       </span>
                       <span className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">
                         {c.title}
@@ -1210,8 +1354,13 @@ export default function TodayPage() {
                 </div>
               </div>
 
-              <button type="button" onClick={confirmFinish} className="mt-4 h-11 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
-                Confirm &amp; finish
+              {modalError ? (
+                <div className="mt-4">
+                  <ErrorInline info={modalError} onRetry={() => void confirmFinish()} />
+                </div>
+              ) : null}
+              <button type="button" disabled={busyAction === "finish"} onClick={confirmFinish} className="mt-4 h-11 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4] disabled:opacity-60">
+                {busyAction === "finish" ? "Finishing…" : "Confirm & finish"}
               </button>
               <button type="button" onClick={requestCloseTop} className="mt-2 h-[42px] w-full rounded-xl border-2 border-slate-200 bg-white font-display text-[14px] font-extrabold text-[#2456e6] active:bg-slate-50">
                 Continue mission
@@ -1257,6 +1406,13 @@ export default function TodayPage() {
                 </div>
               </div>
 
+              {finishSavedOffline ? (
+                <p className="mt-3 rounded-lg border-2 border-[#f2c879] bg-[#fff9ec] px-3 py-2.5 text-[12px] font-semibold leading-[1.45] text-amber-800">
+                  Mission saved and finished on the server — this report is shown from
+                  this device because the page couldn’t reload. Everything will match
+                  exactly after a refresh.
+                </p>
+              ) : null}
               <dl className="mt-3.5 space-y-2 text-[13.5px] text-slate-500">
                 <div className="flex justify-between"><dt>Started</dt><dd className="font-bold tabular-nums text-[#102243]">{startedAt ? istTimeLabel(new Date(startedAt)) : "—"}</dd></div>
                 <div className="flex justify-between"><dt>Finished</dt><dd className="font-bold tabular-nums text-[#102243]">{istTimeLabel(new Date(finishedAt))}</dd></div>
@@ -1264,12 +1420,12 @@ export default function TodayPage() {
               </dl>
 
               <ul className="mt-3.5 space-y-2 border-t-2 border-slate-100 pt-3.5">
-                {COMMITMENTS.map((c) => {
+                {commitments.map((c) => {
                   const v = validated[c.id];
                   return (
                     <li key={c.id} className={`flex items-center gap-2.5 rounded-lg border-2 px-2.5 py-2 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}>
                       <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
-                        {ICONS[c.id]()}
+                        {(ICONS[c.id] ?? ICONS.dsa)()}
                       </span>
                       <span className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">{c.title}</span>
                       <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-[3px] text-[11px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
