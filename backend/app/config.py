@@ -30,6 +30,7 @@ class Settings:
     # migrations (set ASCEND_CREATE_TABLES=false) once that slice lands.
     create_tables: bool = True
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    enable_docs: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -55,6 +56,10 @@ class Settings:
                 "ASCEND_CORS_ORIGINS",
                 "http://localhost:3000,http://127.0.0.1:3000",
             ),
+            enable_docs=os.environ.get(
+                "ASCEND_ENABLE_DOCS", "false"
+            ).lower()
+            in {"1", "true", "yes"},
         )
 
 

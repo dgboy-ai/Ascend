@@ -300,11 +300,11 @@ export default function JournalPage() {
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className={labelCls}>Date</span>
-                  <input type="date" className={inputCls} value={entryDate} onChange={(e) => setEntryDate(e.target.value)} />
+                  <input type="date" className={inputCls} value={entryDate} onChange={(e) => { setEntryDate(e.target.value); queueDraftSave({ id: editingId, title, body, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate: e.target.value }); }} />
                 </label>
                 <label className="block">
                   <span className={labelCls}>Tags (comma separated)</span>
-                  <input className={inputCls} value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="work, reflections" />
+                  <input className={inputCls} value={tagsText} onChange={(e) => { setTagsText(e.target.value); queueDraftSave({ id: editingId, title, body, tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean), entryDate }); }} placeholder="work, reflections" />
                 </label>
               </div>
               <label className="mt-3 block">

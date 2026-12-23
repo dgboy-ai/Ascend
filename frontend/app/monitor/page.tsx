@@ -248,14 +248,18 @@ export default function MonitorPage() {
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
                       {season?.status === "completed" ? "Last season" : season?.status === "draft" ? "Next season draft" : "Active season"}
                     </p>
-                    <p className="mt-1 truncate font-display text-[17px] font-extrabold text-[#102243]">{season?.name ?? "No season yet"}</p>
+                    <p className="mt-1 truncate font-display text-[17px] font-extrabold text-[#102243]">
+                      {sectionErrors.metrics ? "Season couldn’t load" : (season?.name ?? "No season yet")}
+                    </p>
                     <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">
                       {season
                         ? `${season.activation_date ?? "Starts when you accept"}${season.original_end_date ? ` → ${season.original_end_date}` : plannedDays ? ` · ${plannedDays} eligible days planned` : " · dates not finalized"}`
-                        : "Accept a season in onboarding to begin."}
+                        : sectionErrors.metrics
+                          ? "Season data failed to load — retry above."
+                          : "Accept a season in onboarding to begin."}
                     </p>
                   </div>
-                  {!season ? (
+                  {!season && !sectionErrors.metrics ? (
                     <Link href="/onboarding" className="shrink-0 rounded-[11px] bg-[#2456e6] px-3.5 py-2.5 font-display text-[12.5px] font-extrabold text-white">Start</Link>
                   ) : null}
                 </div>

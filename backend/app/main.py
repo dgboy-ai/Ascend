@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import uuid
 from collections.abc import Callable, Iterator
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import create_engine, or_, select
+from sqlalchemy import create_engine, or_, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import models, services
@@ -54,7 +56,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.create_tables:
         models.Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
-    app = FastAPI(title="Ascend API", version="0.1.0")
+    app = FastAPI(
+        title="Ascend API",
+        version="0.1.0",
+        docs_url="/docs" if settings.enable_docs else None,
+        redoc_url="/redoc" if settings.enable_docs else None,
+        openapi_url="/openapi.json" if settings.enable_docs else None,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -104,6 +112,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             samesite="lax", max_age=settings.session_days * 86400, path="/",
         )
 
+    # In-process auth throttling: 10 failures per email+action per 15 minutes.
+    # Resets on restart; per-instance only (single free-tier instance today).
+    _auth_failures: dict[str, list[float]] = {}
+    _THROTTLE_LIMIT = 10
+    _THROTTLE_WINDOW = 900.0
+
+    def _throttled(key: str) -> bool:
+        now = time.monotonic()
+        recent = [t for t in _auth_failures.get(key, []) if now - t < _THROTTLE_WINDOW]
+        _auth_failures[key] = recent
+        return len(recent) >= _THROTTLE_LIMIT
+
+    def _record_auth_failure(key: str) -> None:
+        _auth_failures.setdefault(key, []).append(time.monotonic())
+
+    def _clear_auth_failures(key: str) -> None:
+        _auth_failures.pop(key, None)
+
+    def _throttle_gate(key: str) -> HTTPException | None:
+        if _throttled(key):
+            return HTTPException(
+                status_code=429,
+                detail="Too many attempts. Wait a few minutes and try again.",
+            )
+        return None
+
     def idempotent(db: Session, user: models.User, operation: str,
                    key: str | None, body: dict, fn: Callable[[], tuple[int, dict]]) -> JSONResponse:
         if not key:
@@ -124,7 +158,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             user_id=user.id, operation=operation, idempotency_key=key,
             request_hash=req_hash, status_code=status, response_json=payload,
         ))
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError:
+            # Concurrent duplicate submit won the race: replay its stored
+            # response (or 409 if the body differed) instead of a bare 500.
+            db.rollback()
+            winner = db.scalar(select(models.IdempotencyKey).where(
+                models.IdempotencyKey.user_id == user.id,
+                models.IdempotencyKey.operation == operation,
+                models.IdempotencyKey.idempotency_key == key,
+            ))
+            if winner is None:
+                raise
+            if winner.request_hash != req_hash:
+                raise HTTPException(status_code=409, detail="Idempotency-Key reused with different body")
+            return JSONResponse(status_code=winner.status_code, content=winner.response_json)
         return JSONResponse(status_code=status, content=payload)
 
     def api_error(exc: services.ApiError) -> HTTPException:
@@ -132,7 +181,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ---------------------------------------------------------------- health
     @app.get("/health")
-    def health() -> dict:
+    def health():
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "error", "database": "unreachable"},
+            )
         return {"status": "ok", "database": engine.dialect.name}
 
     # ---------------------------------------------------------------- auth
@@ -162,9 +219,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/auth/login")
     def login(body: LoginIn, db: Session = Depends(get_db)) -> JSONResponse:
+        throttle_key = f"login:{body.email.strip().lower()}"
+        gate = _throttle_gate(throttle_key)
+        if gate is not None:
+            raise gate
         user = db.scalar(select(models.User).where(models.User.email == body.email))
         if user is None or not verify_password(user.password_hash, body.password):
+            _record_auth_failure(throttle_key)
             raise HTTPException(status_code=401, detail="Invalid email or password")
+        _clear_auth_failures(throttle_key)
         resp = JSONResponse(content={"id": str(user.id), "email": user.email})
         set_cookie(resp, user)
         return resp
@@ -206,16 +269,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Forgot-password reset using the one-time recovery code.
         Generic error either way; success invalidates all existing sessions."""
         generic = HTTPException(status_code=401, detail="Invalid email or recovery code")
+        throttle_key = f"reset:{body.email.strip().lower()}"
+        gate = _throttle_gate(throttle_key)
+        if gate is not None:
+            raise gate
+
+        def fail() -> HTTPException:
+            _record_auth_failure(throttle_key)
+            return generic
+
         user = db.scalar(select(models.User).where(models.User.email == body.email))
         if user is None:
-            raise generic
+            raise fail()
         row = db.scalar(select(models.OwnerRecoveryCode).where(
             models.OwnerRecoveryCode.user_id == user.id))
         if row is None or row.used_at is not None:
-            raise generic
+            raise fail()
         candidate = normalize_recovery_code(body.recovery_code)
         if not candidate or not verify_password(row.code_hash, candidate):
-            raise generic
+            raise fail()
+        _clear_auth_failures(throttle_key)
         user.password_hash = hash_password(body.new_password)
         row.used_at = services.now_utc()
         db.add(models.AuditEvent(user_id=user.id, actor="user", action="password_reset",

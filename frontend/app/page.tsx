@@ -400,6 +400,13 @@ export default function TodayPage() {
         if (boot.user.display_name) {
           setProfileName(boot.user.display_name.trim().split(/\s+/)[0] ?? "");
         }
+      } else {
+        // Unexpected empty bootstrap: never fall through to fake defaults.
+        setBootstrapError({
+          status: 200,
+          kind: "server",
+          message: "The server returned no mission, season, or onboarding state.",
+        });
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -1321,7 +1328,7 @@ export default function TodayPage() {
 
               <div className="mt-3 grid grid-cols-2 gap-2.5">
                 <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
-                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">4h 30m</p>
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">{formatElapsed(plannedTotalMinutes)}</p>
                   <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Planned effort</p>
                 </div>
                 <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
@@ -1397,7 +1404,7 @@ export default function TodayPage() {
 
               <div className="mt-3 grid grid-cols-2 gap-2.5">
                 <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
-                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">4h 30m</p>
+                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">{formatElapsed(plannedTotalMinutes)}</p>
                   <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Planned effort</p>
                 </div>
                 <div className="rounded-lg border-2 border-slate-200 bg-[#eef3ff] px-2 py-2.5 text-center">
