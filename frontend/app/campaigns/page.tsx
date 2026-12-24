@@ -24,7 +24,7 @@ const BACKEND_TO_ROADMAP: Record<string, string> = {
 };
 
 const FOCUS: Record<string, string[]> = {
-  dsa: ["Bronze–Gold patterns", "2–3 questions/day", "Defend & revisit"],
+  dsa: ["Array Hybrid bridge (Vol.1→2)", "2–3 questions/day", "Defend & revisit"],
   "ai-engineering": ["L1 LLM 101", "Build every level", "HeroRAG learning"],
   "communication-leadership": ["Speak aloud daily", "Review mistakes", "Repeat with improvement"],
   communication: ["Speak aloud daily", "Review mistakes", "Repeat with improvement"],

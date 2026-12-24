@@ -18,6 +18,9 @@ next-env.d.ts
 test-results/
 playwright-report/
 
+# Local source PDFs (extracted text is committed under docs/)
+dsa-source/
+
 # Logs & local artifacts
 *.log
 *.err
