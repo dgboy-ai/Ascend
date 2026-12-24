@@ -57,8 +57,8 @@ def test_today_flow(client):
     assert boot1.status_code == 200, boot1.text
     today = boot1.json()["today"]
     assert boot1.json()["visit"]["first_today"] is True
-    assert len(today["assignments"]) == 3
-    assert today["planned_total_minutes"] == 270
+    assert len(today["assignments"]) == 4
+    assert today["planned_total_minutes"] == 315
     assert today["state"] == "unstarted"
 
     boot2 = client.get("/bootstrap")

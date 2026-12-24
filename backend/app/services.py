@@ -140,6 +140,14 @@ _CAMPAIGNS: list[dict] = [
                 "College, clubs, IEEE, networking",
                 "Gaming, movies, friends: enjoyed without guilt",
                 "Sleep, exercise, meals, flexible recovery days"]),
+    dict(slug="career-ship", title="Career & Ship", color="teal",
+         subtitle="Internship hunt, applications, and daily shipping evidence.",
+         detail="Daily 45-minute hunt-and-ship block (non-compulsory and streak-safe by owner decision 2026-12-24): research openings, tailor and send applications, keep the application tracker current, and deep-scan tech news on Sundays. Git evidence rule: DSA/AI days end with meaningful commits pushed - target at least 5/day (DSA solutions + project chunks), floor 1/day so no calendar day is blank - logged in the Journal. Never empty commits.",
+         areas=["Opening research: startups/product first, contests and programs by calendar",
+                "Applications: tailored resume, referral notes, follow-ups",
+                "Sunday news scan: AI and industry shifts in about 15 minutes",
+                "Tracker upkeep: every application logged the same day",
+                "Ship evidence: at least 5 meaningful commits/day (DSA + project), Journal-logged"]),
 ]
 
 
@@ -185,6 +193,7 @@ def _seed_season_campaigns(db: Session, season: models.Season, plan=None) -> Non
             ("dsa", "primary", 120, False, 0),
             ("ai-engineering", "primary", 120, False, 1),
             ("communication-leadership", "continuous", 30, True, 2),
+            ("career-ship", "continuous", 45, False, 3),
         ]
     for slug, mode, minutes, compulsory, order in plan:
         db.add(models.SeasonCampaign(
@@ -273,38 +282,70 @@ def apply_season_patch(db: Session, season: models.Season, patch: dict) -> model
         if planned is not None and (not isinstance(planned, int) or planned < 1):
             raise ApiError(422, "validation_failed", "Planned eligible days must be a positive integer")
         season.planned_eligible_days = planned
-    if patch.get("campaigns"):
+    campaigns_patch = patch.get("campaigns") or []
+    remove_slugs = patch.get("remove_campaign_slugs") or []
+    if campaigns_patch or remove_slugs:
         campaigns = {c.id: c for c in db.scalars(select(models.Campaign).where(
             models.Campaign.curriculum_version_id == season.curriculum_version_id)).all()}
+        by_slug = {c.slug: c for c in campaigns.values()}
         rows = {campaigns[sc.campaign_id].slug: sc for sc in db.scalars(
             select(models.SeasonCampaign).where(
                 models.SeasonCampaign.season_id == season.id,
                 models.SeasonCampaign.position_kind == "core")).all()
             if sc.campaign_id in campaigns}
         updates = {}
-        for item in patch["campaigns"]:
+        for item in campaigns_patch:
             slug = item.get("slug")
-            if slug not in rows:
+            if slug not in by_slug:
                 raise ApiError(422, "validation_failed", f"Unknown season campaign: {slug}")
             updates[slug] = item
-        primary_count = 0
+        for slug in remove_slugs:
+            if slug not in rows:
+                raise ApiError(422, "validation_failed", f"Unknown season campaign: {slug}")
+        # Validate the final set (existing - removals + additions) before mutating.
+        final_modes = {}
         for slug, sc in rows.items():
-            mode = updates.get(slug, {}).get("mode", sc.mode)
-            if mode == "primary":
-                primary_count += 1
-        if primary_count > 2:
-            raise ApiError(422, "validation_failed", "A season has at most two primary campaigns")
+            if slug not in remove_slugs:
+                final_modes[slug] = updates.get(slug, {}).get("mode", sc.mode)
         for slug, item in updates.items():
-            sc = rows[slug]
-            if item.get("mode") is not None:
-                sc.mode = item["mode"]
+            if slug not in final_modes and slug not in remove_slugs:
+                final_modes[slug] = item.get("mode") or "continuous"
+        if not final_modes:
+            raise ApiError(422, "validation_failed", "A season needs at least one daily commitment")
+        if sum(1 for m in final_modes.values() if m == "primary") > 2:
+            raise ApiError(422, "validation_failed", "A season has at most two primary campaigns")
+        for item in updates.values():
+            if item.get("mode") is not None and item["mode"] not in ("primary", "continuous", "accountability"):
+                raise ApiError(422, "validation_failed", f"Unknown campaign mode: {item['mode']}")
             if item.get("planned_minutes") is not None:
                 minutes = item["planned_minutes"]
                 if not isinstance(minutes, int) or minutes < 15 or minutes > 480:
                     raise ApiError(422, "validation_failed", "Planned minutes must be between 15 and 480")
-                sc.planned_minutes = minutes
-            if item.get("is_compulsory") is not None:
-                sc.is_compulsory = bool(item["is_compulsory"])
+        next_order = max((sc.sort_order for sc in rows.values()), default=-1)
+        for slug in remove_slugs:
+            db.delete(rows.pop(slug))
+        for slug, item in updates.items():
+            if slug in remove_slugs:
+                continue
+            if slug in rows:
+                sc = rows[slug]
+                if item.get("mode") is not None:
+                    sc.mode = item["mode"]
+                if item.get("planned_minutes") is not None:
+                    sc.planned_minutes = item["planned_minutes"]
+                if item.get("is_compulsory") is not None:
+                    sc.is_compulsory = bool(item["is_compulsory"])
+            else:
+                next_order += 1
+                db.add(models.SeasonCampaign(
+                    season_id=season.id,
+                    campaign_id=by_slug[slug].id,
+                    mode=item.get("mode") or "continuous",
+                    position_kind="core",
+                    planned_minutes=item.get("planned_minutes") or 30,
+                    is_compulsory=bool(item.get("is_compulsory")),
+                    sort_order=next_order,
+                ))
     db.flush()
     return season
 
@@ -375,42 +416,48 @@ PLANNED_SEASON_PRESETS: list[dict] = [
         number=2, name="Season 02 — Builder",
         objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking practice compulsory.",
         campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "primary", 120, False),
-                   ("communication-leadership", "continuous", 30, True)],
+                   ("communication-leadership", "continuous", 30, True),
+                   ("career-ship", "continuous", 45, False)],
     ),
     dict(
         number=3, name="Season 03 — Engineer",
         objectives="Raise engineering standard: Amazon-level design and LLD alongside DSA, with AI Engineering continuous.",
         campaigns=[("dsa", "primary", 120, False), ("amazon-level-engineering", "primary", 120, False),
                    ("ai-engineering", "continuous", 60, False),
-                   ("communication-leadership", "continuous", 30, True)],
+                   ("communication-leadership", "continuous", 30, True),
+                   ("career-ship", "continuous", 45, False)],
     ),
     dict(
         number=4, name="Season 04 — Cloud",
         objectives="Ship on AWS: cloud fundamentals plus AI LLMOps/deployment, DSA kept continuous.",
         campaigns=[("aws-cloud", "primary", 120, False), ("ai-engineering", "primary", 120, False),
                    ("dsa", "continuous", 60, False),
-                   ("communication-leadership", "continuous", 30, True)],
+                   ("communication-leadership", "continuous", 30, True),
+                   ("career-ship", "continuous", 45, False)],
     ),
     dict(
         number=5, name="Season 05 — Frontier",
         objectives="Frontier depth: advanced AI and a hardened project inventory, DSA continuous.",
         campaigns=[("ai-engineering", "primary", 120, False), ("project-inventory", "primary", 120, False),
                    ("dsa", "continuous", 60, False),
-                   ("communication-leadership", "continuous", 30, True)],
+                   ("communication-leadership", "continuous", 30, True),
+                   ("career-ship", "continuous", 45, False)],
     ),
     dict(
         number=6, name="Season 06 — Proof",
         objectives="Proof of work: deepen the three inventory projects with AI-assisted development discipline.",
         campaigns=[("project-inventory", "primary", 120, False), ("ai-assisted-development", "primary", 120, False),
                    ("core-cs-aptitude", "continuous", 60, False),
-                   ("communication-leadership", "continuous", 30, True)],
+                   ("communication-leadership", "continuous", 30, True),
+                   ("career-ship", "continuous", 45, False)],
     ),
     dict(
         number=7, name="Season 07 — Challenger",
         objectives="Interview core season: Core CS & aptitude primary, communication primary, DSA continuous.",
         campaigns=[("core-cs-aptitude", "primary", 120, False),
                    ("communication-leadership", "primary", 60, True),
-                   ("dsa", "continuous", 60, False)],
+                   ("dsa", "continuous", 60, False),
+                   ("career-ship", "continuous", 45, False)],
     ),
 ]
 
@@ -1120,6 +1167,28 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
     }
 
 
+# Streak-safe tracked-only campaigns (owner decision 2026-12-24): their
+# assignments are created, displayed, and validated like others, but they
+# never gate mission outcome, backlog, reconciliation, recovery, or
+# escalation. Career & Ship is the daily internship-hunt block.
+TRACKED_ONLY_SLUGS = {"career-ship"}
+
+
+def _is_tracked_only(assignment: models.MissionAssignment) -> bool:
+    return assignment.campaign_slug in TRACKED_ONLY_SLUGS
+
+
+def _mission_outcome(assigns: list[models.MissionAssignment]) -> str:
+    gating = [a for a in assigns if not _is_tracked_only(a)]
+    pool = gating or list(assigns)
+    validated = sum(1 for a in pool if a.validation_state == "validated")
+    if pool and validated == len(pool):
+        return "fully_fulfilled"
+    if validated == 0:
+        return "zero_validated"
+    return "partially_fulfilled"
+
+
 def finish_mission(db: Session, user: models.User, extra_work_status: str,
                    incomplete_confirmed: bool) -> dict:
     mission, od, season, day = ensure_today(db, user)
@@ -1136,7 +1205,9 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
         raise ApiError(409, "not_started", "Mission must be started before finishing")
     assigns = _assignments(db, mission.id)
     validated = sum(1 for a in assigns if a.validation_state == "validated")
-    if validated < len(assigns) and not incomplete_confirmed:
+    gating_unvalidated = any(
+        a.validation_state != "validated" and not _is_tracked_only(a) for a in assigns)
+    if gating_unvalidated and not incomplete_confirmed:
         raise ApiError(422, "incomplete_not_confirmed",
                        "Finishing with incomplete assignments requires explicit confirmation")
     now = now_utc()
@@ -1146,12 +1217,7 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
     mission.close_source = "user"
     mission.revision += 1
     db.flush()
-    if validated == len(assigns) and len(assigns) > 0:
-        outcome = "fully_fulfilled"
-    elif validated == 0:
-        outcome = "zero_validated"
-    else:
-        outcome = "partially_fulfilled"
+    outcome = _mission_outcome(assigns)
     failed_total = 0
     snapshots = []
     finish_stats = _attempt_stats_map(db, assigns)
@@ -1168,7 +1234,7 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
             "attempts": total,
             "failed_attempts": failed,
         })
-        if not done and a.assignment_kind == "core":
+        if not done and a.assignment_kind == "core" and not _is_tracked_only(a):
             db.add(models.BacklogItem(
                 source_mission_id=mission.id,
                 source_assignment_id=a.id,
@@ -1713,7 +1779,8 @@ def protection_history(db: Session, user_id: uuid.UUID, limit: int = 50) -> list
 # ---------------------------------------------------------------- reconciliation
 
 def _mission_incomplete_assignments(db: Session, mission: models.Mission) -> list[models.MissionAssignment]:
-    return [a for a in _assignments(db, mission.id) if a.validation_state != "validated"]
+    return [a for a in _assignments(db, mission.id)
+            if a.validation_state != "validated" and not _is_tracked_only(a)]
 
 
 def unresolved_past_missions(db: Session, user_id: uuid.UUID, today: date) -> list[models.Mission]:
@@ -1723,6 +1790,7 @@ def unresolved_past_missions(db: Session, user_id: uuid.UUID, today: date) -> li
     incomplete_exists = select(models.MissionAssignment.id).where(
         models.MissionAssignment.mission_id == models.Mission.id,
         models.MissionAssignment.validation_state != "validated",
+        ~models.MissionAssignment.campaign_slug.in_(TRACKED_ONLY_SLUGS),
     ).exists()
     protected_exists = select(models.ProtectionCoveredDate.id).where(
         models.ProtectionCoveredDate.user_id == user_id,
@@ -1836,12 +1904,7 @@ def _close_mission_for_reconciliation(db: Session, mission: models.Mission,
                                       now: datetime) -> None:
     assigns = _assignments(db, mission.id)
     validated = sum(1 for a in assigns if a.validation_state == "validated")
-    if validated == len(assigns) and assigns:
-        outcome = "fully_fulfilled"
-    elif validated == 0:
-        outcome = "zero_validated"
-    else:
-        outcome = "partially_fulfilled"
+    outcome = _mission_outcome(assigns)
     snapshots = []
     failed_total = 0
     close_stats = _attempt_stats_map(db, assigns)

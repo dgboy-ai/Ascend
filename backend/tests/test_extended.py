@@ -170,6 +170,7 @@ def test_reconciliation_recovery_and_escalation(client):
         dispositions = [
             {"assignment_id": str(a.id), "disposition": "missed"}
             for a in assignments if a.validation_state != "validated"
+            and a.campaign_slug != "career-ship"  # tracked-only: no disposition owed
         ]
     finally:
         db.close()
@@ -188,7 +189,7 @@ def test_reconciliation_recovery_and_escalation(client):
     recovery = [a for a in started.json()["assignments"] if a["assignment_kind"] == "recovery"]
     assert len(recovery) == 1
     assert recovery[0]["campaign_slug"] == "ai-engineering"
-    assert started.json()["assignment_count"] == 4
+    assert started.json()["assignment_count"] == 5
 
     # Validate everything and finish fully: clears the recovery backlog item and
     # restores Warning (1 consecutive fully fulfilled) but not Accountability (needs 2).

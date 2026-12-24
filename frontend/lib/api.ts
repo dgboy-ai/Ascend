@@ -283,6 +283,7 @@ export type SeasonPlanPayload = {
     planned_minutes?: number;
     is_compulsory?: boolean;
   }[];
+  remove_campaign_slugs?: string[];
 };
 
 export function patchDraftSeason(payload: SeasonPlanPayload): Promise<OnboardingStatus> {

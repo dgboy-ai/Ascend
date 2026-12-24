@@ -41,10 +41,10 @@ def test_first_opening_onboarding_state_and_no_season_activation(client):
     assert draft["activation_date"] is None
     assert draft["original_start_date"] is None
     assert draft["planned_eligible_days"] is None  # dates not invented
-    assert [c["slug"] for c in draft["campaigns"]] == ["dsa", "ai-engineering", "communication-leadership"]
-    assert [c["title"] for c in draft["campaigns"]] == ["DSA Mastery", "AI Engineering", "Communication & Leadership"]
-    assert [c["mode"] for c in draft["campaigns"]] == ["primary", "primary", "continuous"]
-    assert sum(c["planned_minutes"] for c in draft["campaigns"]) == 270
+    assert [c["slug"] for c in draft["campaigns"]] == ["dsa", "ai-engineering", "communication-leadership", "career-ship"]
+    assert [c["title"] for c in draft["campaigns"]] == ["DSA Mastery", "AI Engineering", "Communication & Leadership", "Career & Ship"]
+    assert [c["mode"] for c in draft["campaigns"]] == ["primary", "primary", "continuous", "continuous"]
+    assert sum(c["planned_minutes"] for c in draft["campaigns"]) == 315
 
     # Today is unreachable before acceptance.
     assert client.get("/today").status_code == 409
@@ -77,7 +77,7 @@ def test_accept_season_prepares_but_does_not_start_mission(client):
     assert body["season"]["activation_date"] is not None
     assert body["today"]["state"] == "unstarted"  # activation != mission start
     assert body["today"]["started_at"] is None
-    assert body["today"]["assignment_count"] == 3
+    assert body["today"]["assignment_count"] == 4
 
     # Bootstrap now routes to Today with the same mission.
     boot = client.get("/bootstrap").json()
@@ -132,7 +132,7 @@ def test_accept_with_inline_edits(client):
         "campaigns": [{"slug": "dsa", "planned_minutes": 60}],
     }, headers=MUT)
     assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["today"]["planned_total_minutes"] == 210
+    assert accepted.json()["today"]["planned_total_minutes"] == 255
     assert accepted.json()["today"]["state"] == "unstarted"
 
 
@@ -168,7 +168,7 @@ def test_season_auto_completes_after_deadline_and_next_draft(client):
     assert draft["status"] == "draft"
     assert draft["name"].startswith("Season 02")
     assert [c["slug"] for c in draft["campaigns"]] == [
-        "dsa", "ai-engineering", "communication-leadership"]
+        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
 
     again = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert again.status_code == 200, again.text
@@ -279,3 +279,83 @@ def test_repeat_opening_restores_in_progress_mission(client):
     assert reopened["mission_id"] == mission_id
     assert reopened["state"] == "finished"
     assert reopened["report_id"] == fin.json()["report_id"]
+
+
+def test_draft_patch_add_and_remove_campaigns(client):
+    register(client)
+
+    # Add a fourth daily commitment (valid slug not yet in the draft).
+    added = client.patch("/onboarding/draft", headers=MUT, json={
+        "campaigns": [{"slug": "foundation", "mode": "continuous",
+                       "planned_minutes": 45, "is_compulsory": True}]})
+    assert added.status_code == 200, added.text
+    campaigns = added.json()["season"]["campaigns"]
+    assert [c["slug"] for c in campaigns] == [
+        "dsa", "ai-engineering", "communication-leadership", "career-ship", "foundation"]
+    foundation = campaigns[-1]
+    assert foundation["mode"] == "continuous"
+    assert foundation["planned_minutes"] == 45
+    assert foundation["is_compulsory"] is True
+
+    # Unknown slug is still rejected.
+    bad = client.patch("/onboarding/draft", headers=MUT, json={
+        "campaigns": [{"slug": "nope", "planned_minutes": 30}]})
+    assert bad.status_code == 422
+
+    # A third primary is rejected over the final set (incl. additions).
+    third = client.patch("/onboarding/draft", headers=MUT, json={
+        "campaigns": [{"slug": "core-cs-aptitude", "mode": "primary",
+                       "planned_minutes": 30}]})
+    assert third.status_code == 422
+
+    # Removing the added campaign restores the seeded four.
+    removed = client.patch("/onboarding/draft", headers=MUT, json={
+        "remove_campaign_slugs": ["foundation"]})
+    assert removed.status_code == 200, removed.text
+    assert [c["slug"] for c in removed.json()["season"]["campaigns"]] == [
+        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+
+    # Removing a slug that is not in the draft is rejected.
+    missing = client.patch("/onboarding/draft", headers=MUT, json={
+        "remove_campaign_slugs": ["foundation"]})
+    assert missing.status_code == 422
+
+    # The last remaining commitment cannot be removed.
+    last = client.patch("/onboarding/draft", headers=MUT, json={
+        "remove_campaign_slugs": ["dsa", "ai-engineering", "communication-leadership", "career-ship"]})
+    assert last.status_code == 422
+
+
+def test_career_ship_never_gates_fulfilment(client):
+    register(client)
+    accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
+    assert accepted.status_code == 200, accepted.text
+    assignments = accepted.json()["today"]["assignments"]
+    by_slug = {a.get("campaign_slug"): a["id"] for a in assignments}
+    gating_ids = [by_slug.get(s) or assignments[i]["id"] for i, s in enumerate(
+        ["dsa", "ai-engineering", "communication-leadership"])]
+
+    started = client.post("/today/start", json={}, headers=MUT)
+    assert started.status_code == 200, started.text
+    for assignment_id in gating_ids:
+        r = client.post(f"/today/campaigns/{assignment_id}/validation-attempts",
+                        json={"answers": [True, True, True]}, headers=MUT)
+        assert r.status_code == 201, r.text
+
+    # Career & Ship left unvalidated: no incomplete-confirmation needed,
+    # the day is still fully fulfilled, and no backlog/failure is created.
+    fin = client.post("/today/finish", json={}, headers=MUT)
+    assert fin.status_code == 201, fin.text
+    assert fin.json()["outcome"] == "fully_fulfilled"
+
+    from sqlalchemy import select
+
+    from app import models
+
+    factory = client.app_ref.state.session_factory  # type: ignore[attr-defined]
+    db = factory()
+    try:
+        assert db.scalars(select(models.BacklogItem)).all() == []
+        assert db.scalars(select(models.FailureEvent)).all() == []
+    finally:
+        db.close()

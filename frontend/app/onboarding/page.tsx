@@ -137,6 +137,15 @@ export default function OnboardingPage() {
     };
   }, [router]);
 
+  // Device-local plan stash (survives session-expiry redirects).
+  // NOTE: must stay above the loading/bootError early returns below —
+  // hooks after a conditional return break the rules of hooks.
+  useEffect(() => {
+    if (season && planCampaigns.length > 0) {
+      stashUnsaved("onboarding-plan", { planName, planObjectives, planStart, planDeadline, planCampaigns });
+    }
+  }, [season, planName, planObjectives, planStart, planDeadline, planCampaigns]);
+
   async function goTo(next: Step) {
     const previous = step;
     setStep(next);
@@ -237,7 +246,7 @@ export default function OnboardingPage() {
     return "Set both dates to finalize";
   })();
 
-  async function saveDraft(payload: SeasonPlanPayload) {
+  async function saveDraft(payload: SeasonPlanPayload): Promise<boolean> {
     lastDraftPayloadRef.current = payload;
     try {
       const status = await patchDraftSeason(payload);
@@ -246,18 +255,13 @@ export default function OnboardingPage() {
       setPlanSaveFailed(false);
       setPlanSaved(true);
       window.setTimeout(() => setPlanSaved(false), 1600);
+      return true;
     } catch (err) {
       setPlanSaveFailed(true);
       setError(errorInfo(err, "Could not save your changes. Try again.").message);
+      return false;
     }
   }
-
-  // Device-local plan stash (survives session-expiry redirects).
-  useEffect(() => {
-    if (season && planCampaigns.length > 0) {
-      stashUnsaved("onboarding-plan", { planName, planObjectives, planStart, planDeadline, planCampaigns });
-    }
-  }, [season, planName, planObjectives, planStart, planDeadline, planCampaigns]);
 
   function updatePlanCampaign(slug: string, patch: Partial<PlanCampaign>, saveNow = false) {
     const next = planCampaigns.map((c) => (c.slug === slug ? { ...c, ...patch } : c));
@@ -279,6 +283,48 @@ export default function OnboardingPage() {
         });
       }
     }
+  }
+
+  // Roadmap card ids differ from backend campaign slugs for most campaigns;
+  // map explicitly so add/remove talks to the API in backend slugs.
+  const ROADMAP_SLUG: Record<string, string> = {
+    foundation: "foundation",
+    dsa: "dsa",
+    ai: "ai-engineering",
+    amazon: "amazon-level-engineering",
+    aws: "aws-cloud",
+    corecs: "core-cs-aptitude",
+    communication: "communication-leadership",
+    "ai-assisted": "ai-assisted-development",
+    projects: "project-inventory",
+    sidequests: "side-quests",
+    career: "career-ship",
+  };
+
+  const availableToAdd = PROJECT_ASCEND_CAMPAIGNS.filter(
+    (c) => !planCampaigns.some((p) => p.slug === (ROADMAP_SLUG[c.id] ?? c.id))
+  );
+
+  async function addPlanCampaign(roadmapId: string) {
+    const campaign = PROJECT_ASCEND_CAMPAIGNS.find((c) => c.id === roadmapId);
+    const slug = ROADMAP_SLUG[roadmapId] ?? roadmapId;
+    if (!campaign || planCampaigns.some((p) => p.slug === slug)) return;
+    const previous = planCampaigns;
+    setPlanCampaigns([...planCampaigns, {
+      slug, title: campaign.title, mode: "continuous", plannedMinutes: 30, isCompulsory: false,
+    }]);
+    const ok = await saveDraft({
+      campaigns: [{ slug, mode: "continuous", planned_minutes: 30, is_compulsory: false }],
+    });
+    if (!ok) setPlanCampaigns(previous);
+  }
+
+  async function removePlanCampaign(slug: string) {
+    if (planCampaigns.length <= 1) return;
+    const previous = planCampaigns;
+    setPlanCampaigns(planCampaigns.filter((p) => p.slug !== slug));
+    const ok = await saveDraft({ remove_campaign_slugs: [slug] });
+    if (!ok) setPlanCampaigns(previous);
   }
 
   const planLabelCls =
@@ -335,13 +381,13 @@ export default function OnboardingPage() {
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 <span className="rounded-full bg-[#e8f0fe] px-2.5 py-1 text-[11.5px] font-extrabold text-[#2456e6]">
-                  {season ? `${(season.campaigns ?? []).length} daily commitments` : "3 daily commitments"}
+                  {season ? `${(season.campaigns ?? []).length} daily commitments` : "Daily commitments decided next"}
                 </span>
                 <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11.5px] font-extrabold text-slate-600">
-                  {plannedTotal > 0 ? `${minutesLabel(plannedTotal)} / day` : "4h 30m / day"}
+                  {plannedTotal > 0 ? `${minutesLabel(plannedTotal)} / day` : "Hours decided in Season review"}
                 </span>
                 <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11.5px] font-extrabold text-slate-600">
-                  Starts when you accept
+                  {season?.original_start_date ? `Starts ${season.original_start_date}` : "Start date set in Season review"}
                 </span>
               </div>
             </div>
@@ -351,17 +397,17 @@ export default function OnboardingPage() {
                 {
                   n: "1",
                   title: "Explore the roadmap",
-                  body: "Ten campaigns from December 2026 to May 2028 — expand any campaign to review its curriculum.",
+                  body: "Eleven campaigns toward May 2028 — expand any campaign to review its curriculum.",
                 },
                 {
                   n: "2",
                   title: "Review Season 01",
-                  body: "DSA and AI Engineering as primary work, Communication compulsory every day.",
+                  body: "DSA and AI Engineering as primary work, Communication compulsory every day. Hours and dates are editable before you accept.",
                 },
                 {
                   n: "3",
                   title: "Accept and begin",
-                  body: "Accepting starts the season only. Your first mission begins when you press Start on Today.",
+                  body: "Accepting activates the season from your chosen start date. Your first mission begins when you press Start on Today.",
                 },
               ].map((row) => (
                 <div key={row.n} className="flex items-start gap-3.5 rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 shadow-[0_4px_14px_rgba(15,23,42,0.05)]">
@@ -394,7 +440,7 @@ export default function OnboardingPage() {
               Project Ascend
             </h1>
             <p className="mt-1.5 text-[14px] font-medium leading-snug text-slate-500">
-              Ten campaigns from December 2026 to May 2028. Tap any campaign to expand
+              Eleven campaigns toward May 2028. Tap any campaign to expand
               its curriculum — smooth-open, one at a time.
             </p>
             <div className="mt-5 space-y-3.5">
@@ -540,7 +586,7 @@ export default function OnboardingPage() {
               </p>
             </div>
             <p className="mt-1 text-[12.5px] font-medium text-slate-400">
-              Adjust minutes and roles now. Changes save when you leave a field.
+              Adjust minutes and roles, or add/remove campaigns below. Changes save automatically.
             </p>
 
             <div className="mt-3.5 space-y-3">
@@ -602,9 +648,42 @@ export default function OnboardingPage() {
                       Compulsory
                     </button>
                   </div>
+                  <div className="mt-2 text-right">
+                    <button
+                      type="button"
+                      disabled={planCampaigns.length <= 1}
+                      onClick={() => void removePlanCampaign(c.slug)}
+                      className="font-display text-[11.5px] font-extrabold text-slate-400 underline-offset-2 transition hover:text-rose-500 disabled:opacity-40"
+                    >
+                      Remove from daily plan
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>
+
+            {availableToAdd.length > 0 ? (
+              <div className="mt-4 rounded-[18px] border-2 border-dashed border-slate-300 bg-white/60 p-4">
+                <p className="font-display text-[13px] font-extrabold text-[#102243]">Add a daily commitment</p>
+                <p className="mt-1 text-[12px] font-medium leading-relaxed text-slate-400">
+                  Any campaign can join your daily plan. After adding, set its minutes, Primary/Continuous role, and Compulsory switch.
+                </p>
+                <div className="mt-3 space-y-2">
+                  {availableToAdd.map((c) => (
+                    <div key={c.id} className="flex items-center gap-3 rounded-[12px] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
+                      <p className="min-w-0 flex-1 font-display text-[13.5px] font-extrabold text-[#102243]">{c.title}</p>
+                      <button
+                        type="button"
+                        onClick={() => void addPlanCampaign(c.id)}
+                        className="min-h-[36px] shrink-0 rounded-[10px] bg-[#e8f0fe] px-4 font-display text-[12px] font-extrabold text-[#2456e6] transition active:scale-[0.98]"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <p className="mt-5 rounded-[14px] border-2 border-slate-200 bg-white px-4 py-3 text-[12.5px] font-medium leading-relaxed text-slate-500">
               After you accept, this plan locks — no edits once you begin. Accepting

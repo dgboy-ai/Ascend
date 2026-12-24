@@ -30,7 +30,7 @@ export default function ProjectAscendPage() {
   const [expandedId, setExpandedId] = useState<string | null>("foundation");
 
   return (
-    <SubPage title="Project Ascend" subtitle="Ten campaigns · one direction · target May 2028">
+    <SubPage title="Project Ascend" subtitle="Eleven campaigns · one direction · target May 2028">
       {/* Motivational hero */}
       <section className="relative mt-5 overflow-hidden rounded-[24px] border-2 border-[#2b3f8f] bg-gradient-to-br from-[#0b1b4d] via-[#1d3a9e] to-[#6d3df5] p-5 shadow-[0_16px_38px_rgba(29,58,158,0.35)]">
         <span aria-hidden className="absolute -left-8 -top-10 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
@@ -69,7 +69,7 @@ export default function ProjectAscendPage() {
         <span className="mt-0.5 shrink-0 text-[16px] leading-[1.3] text-amber-600" aria-hidden>🧭</span>
         <p className="text-[13px] font-medium leading-[1.5] text-amber-900">
           <span className="font-extrabold">Roadmap ≠ schedule.</span> This page defines{" "}
-          <span className="font-extrabold">what</span> to learn across all ten campaigns.{" "}
+          <span className="font-extrabold">what</span> to learn across all eleven campaigns.{" "}
           <span className="font-extrabold">Seasons decide when</span>. Each season contains selected
           portions of several campaigns in parallel, with its own approved dates. Those dates are
           not finalized here. See the active season on the{" "}

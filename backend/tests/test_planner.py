@@ -63,8 +63,8 @@ def test_plan_materializes_presets_idempotently(client):
     assert all(s["status"] == "planned" for s in seasons)
     s02 = seasons[0]
     assert [c["slug"] for c in s02["campaigns"]] == [
-        "dsa", "ai-engineering", "communication-leadership"]
-    assert [c["mode"] for c in s02["campaigns"]] == ["primary", "primary", "continuous"]
+        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+    assert [c["mode"] for c in s02["campaigns"]] == ["primary", "primary", "continuous", "continuous"]
     s07 = seasons[-1]
     comm = next(c for c in s07["campaigns"] if c["slug"] == "communication-leadership")
     assert comm["mode"] == "primary" and comm["is_compulsory"] is True

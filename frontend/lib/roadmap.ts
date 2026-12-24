@@ -225,4 +225,22 @@ export const PROJECT_ASCEND_CAMPAIGNS: RoadmapCampaign[] = [
       "Sleep, exercise, meals, flexible recovery days",
     ],
   },
+  {
+    id: "career",
+    numeral: "XI",
+    title: "Career & Ship",
+    emoji: "🧭",
+    tint: "bg-[#e6f4f1]",
+    accent: "from-[#0d9488] to-[#14b8a6]",
+    summary: "Internship hunt, applications, and daily shipping evidence.",
+    objective:
+      "Daily 45-minute hunt-and-ship block (non-compulsory, streak-safe): research openings, tailor and send applications, keep the tracker current, deep-scan tech news on Sundays, and end DSA/AI days with meaningful commits pushed (target ≥5/day, floor 1/day so no calendar day is blank) logged in the Journal. Never empty commits.",
+    areas: [
+      "Opening research: startups/product first, contests & programs by calendar",
+      "Applications: tailored resume, referral notes, follow-ups",
+      "Sunday news scan: AI & industry shifts in ~15 minutes",
+      "Tracker upkeep: every application logged the same day",
+      "Ship evidence: ≥5 meaningful commits/day (DSA + project), Journal-logged",
+    ],
+  },
 ];

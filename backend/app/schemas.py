@@ -58,6 +58,7 @@ class SeasonPlanIn(BaseModel):
     original_end_date: str | None = None
     planned_eligible_days: int | None = None
     campaigns: list[DraftCampaignIn] | None = None
+    remove_campaign_slugs: list[str] | None = None
 
     @field_validator("original_start_date", "original_end_date")
     @classmethod
