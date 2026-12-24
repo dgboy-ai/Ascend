@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
-import { ElapsedLabel, IstClock } from "@/components/IstClock";
+import { ElapsedLabel, IstClock, useIstNow } from "@/components/IstClock";
 import {
   ErrorInline,
   ErrorStateFull,
@@ -25,6 +25,7 @@ import {
   getBootstrap,
   getPendingReconciliation,
   reconcileMission,
+  startFocus,
   startToday,
   submitAttempt,
   type BacklogItemPayload,
@@ -50,6 +51,12 @@ type CommitmentDef = {
   tint: string;
   iconColor: string;
   questions: string[];
+  // Per-task effort tracking (from the API assignment payload).
+  apiId?: string;
+  plannedMinutes?: number | null;
+  focusStartedAt?: string | null;
+  effortMinutes?: number | null;
+  effortSource?: string | null;
 };
 
 const COMMITMENTS: CommitmentDef[] = [
@@ -271,6 +278,7 @@ export default function TodayPage() {
   }
   const [plannedTotalMinutes, setPlannedTotalMinutes] = useState(270);
   const [recoveryCommitment, setRecoveryCommitment] = useState<CommitmentDef | null>(null);
+  const nowTick = useIstNow(15000);
 
   function applyToday(payload: TodayPayload, displayName?: string) {
     setStartedAt(payload.started_at);
@@ -290,11 +298,36 @@ export default function TodayPage() {
         ids["recovery"] = a.id;
         const base = COMMITMENTS.find((c) => c.id === COMMITMENT_BY_SLUG[a.campaign_slug]);
         recovery = base
-          ? { ...base, id: "recovery", title: `Recovery · ${a.campaign_title}` }
+          ? {
+              ...base,
+              id: "recovery",
+              title: `Recovery · ${a.campaign_title}`,
+              durationLabel:
+                a.planned_minutes != null
+                  ? a.planned_minutes % 60 === 0
+                    ? `${a.planned_minutes / 60}h`
+                    : formatElapsed(a.planned_minutes)
+                  : base.durationLabel,
+              apiId: a.id,
+              plannedMinutes: a.planned_minutes,
+              focusStartedAt: a.focus_started_at,
+              effortMinutes: a.effort_minutes,
+              effortSource: a.effort_source,
+            }
           : {
               id: "recovery",
               title: `Recovery · ${a.campaign_title}`,
-              durationLabel: "",
+              durationLabel:
+                a.planned_minutes != null
+                  ? a.planned_minutes % 60 === 0
+                    ? `${a.planned_minutes / 60}h`
+                    : formatElapsed(a.planned_minutes)
+                  : "",
+              apiId: a.id,
+              plannedMinutes: a.planned_minutes,
+              focusStartedAt: a.focus_started_at,
+              effortMinutes: a.effort_minutes,
+              effortSource: a.effort_source,
               tint: "bg-[#e9f1fe]",
               iconColor: "text-[#2f6df6]",
               questions: [
@@ -473,6 +506,21 @@ export default function TodayPage() {
     }
   }
 
+  async function beginFocus(c: CommitmentDef) {
+    if (!c.apiId || busyRef.current) return;
+    setBusy(`focus:${c.apiId}`);
+    try {
+      await startFocus(c.apiId);
+      setFailedRetry(null);
+      await loadToday();
+    } catch (err) {
+      setApiError(errorInfo(err, "Could not start the focus timer.").message);
+      setFailedRetry(() => () => void beginFocus(c));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function completeSeasonNow() {
     if (busyRef.current) return;
     setBusy("complete-season");
@@ -505,11 +553,26 @@ export default function TodayPage() {
             ? `${a.planned_minutes / 60}h`
             : formatElapsed(a.planned_minutes)
           : (base?.durationLabel ?? "");
-      if (base) return { ...base, durationLabel };
+      if (base) {
+        return {
+          ...base,
+          durationLabel,
+          apiId: a.id,
+          plannedMinutes: a.planned_minutes,
+          focusStartedAt: a.focus_started_at,
+          effortMinutes: a.effort_minutes,
+          effortSource: a.effort_source,
+        };
+      }
       return {
         id: a.campaign_slug,
         title: a.campaign_title,
         durationLabel,
+        apiId: a.id,
+        plannedMinutes: a.planned_minutes,
+        focusStartedAt: a.focus_started_at,
+        effortMinutes: a.effort_minutes,
+        effortSource: a.effort_source,
         tint: "bg-[#e9f1fe]",
         iconColor: "text-[#2f6df6]",
         questions: [
@@ -996,6 +1059,15 @@ export default function TodayPage() {
               {commitments.map((c) => {
                 const done = Boolean(validated[c.id]);
                 const failed = Boolean(failedIds[c.id]) && !done;
+                const focusMins =
+                  c.focusStartedAt && nowTick
+                    ? Math.max(0, Math.floor((nowTick.getTime() - Date.parse(c.focusStartedAt)) / 60000))
+                    : null;
+                const underEffort =
+                  done &&
+                  c.effortMinutes != null &&
+                  c.plannedMinutes != null &&
+                  c.effortMinutes < c.plannedMinutes;
                 return (
                   <article
                     key={c.id}
@@ -1017,6 +1089,30 @@ export default function TodayPage() {
                       {failed ? (
                         <p className="mt-1 text-[12px] font-medium text-amber-600">
                           Not validated · tap to retry
+                        </p>
+                      ) : null}
+                      {startedAt && !isFinished && !done ? (
+                        c.focusStartedAt ? (
+                          <p className="mt-1 text-[12px] font-bold text-[#2456e6]">
+                            Focus {focusMins != null ? formatElapsed(focusMins) : "0m"} · tap ✓ when done
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => void beginFocus(c)}
+                            className="mt-1.5 inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#c7dbfc] bg-[#e8f0fe] px-3 font-display text-[11.5px] font-extrabold text-[#2456e6] transition active:scale-95 disabled:opacity-50"
+                          >
+                            ▶ Start focus
+                          </button>
+                        )
+                      ) : null}
+                      {done && c.effortMinutes != null ? (
+                        <p className={`mt-1 text-[12px] font-bold ${underEffort ? "text-rose-600" : "text-slate-500"}`}>
+                          Effort {formatElapsed(c.effortMinutes)} of {c.durationLabel} planned
+                          {underEffort && c.plannedMinutes != null
+                            ? ` · under by ${formatElapsed(c.plannedMinutes - c.effortMinutes)}`
+                            : ""}
                         </p>
                       ) : null}
                     </div>
@@ -1471,7 +1567,17 @@ export default function TodayPage() {
                       <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
                         {(ICONS[c.id] ?? ICONS.dsa)()}
                       </span>
-                      <span className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">{c.title}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">{c.title}</span>
+                        {v && c.effortMinutes != null ? (
+                          <span className={`block text-[11px] font-bold ${c.plannedMinutes != null && c.effortMinutes < c.plannedMinutes ? "text-rose-600" : "text-slate-400"}`}>
+                            Effort {formatElapsed(c.effortMinutes)} of {c.durationLabel} planned
+                            {c.plannedMinutes != null && c.effortMinutes < c.plannedMinutes
+                              ? ` · under by ${formatElapsed(c.plannedMinutes - c.effortMinutes)}`
+                              : ""}
+                          </span>
+                        ) : null}
+                      </span>
                       <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-[3px] text-[11px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
                         {v ? <CheckIcon className="h-3 w-3" /> : null}
                         {v ? `${v.yesCount}/3 Yes` : "Incomplete"}

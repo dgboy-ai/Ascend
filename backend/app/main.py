@@ -486,6 +486,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.rollback()
             raise
 
+    @app.post("/today/campaigns/{assignment_id}/focus-start")
+    def start_focus(assignment_id: uuid.UUID,
+                    user: models.User = Depends(current_user),
+                    db: Session = Depends(get_db),
+                    _: None = Depends(require_mutation_header)) -> dict:
+        try:
+            result = services.start_focus(db, user, assignment_id)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
+        except HTTPException:
+            db.rollback()
+            raise
+
     @app.post("/today/campaigns/{assignment_id}/validation-attempts")
     def submit_attempt(assignment_id: uuid.UUID, body: AttemptIn,
                        user: models.User = Depends(current_user),

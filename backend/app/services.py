@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, or_, select
@@ -1047,6 +1047,9 @@ def assignment_payload(db: Session, a: models.MissionAssignment,
         "attempts": total,
         "failed_attempts": failed,
         "backlog_item_id": str(a.backlog_item_id) if a.backlog_item_id else None,
+        "focus_started_at": a.focus_started_at.isoformat() if a.focus_started_at else None,
+        "effort_minutes": a.effort_minutes,
+        "effort_source": a.effort_source,
     }
 
 
@@ -1104,6 +1107,47 @@ def ensure_today(db: Session, user: models.User, now: datetime | None = None):
 
 
 # ---------------------------------------------------------------- mutations
+
+def _validated_at_map(db: Session, assigns) -> dict:
+    ids = [a.current_validated_attempt_id for a in assigns if a.current_validated_attempt_id]
+    if not ids:
+        return {}
+    rows = db.scalars(select(models.ValidationAttempt).where(
+        models.ValidationAttempt.id.in_(ids))).all()
+    return {r.assignment_id: r.submitted_at for r in rows}
+
+
+def _record_effort(db: Session, mission: models.Mission,
+                   a: models.MissionAssignment, completed_at: datetime) -> None:
+    """Record per-task effort at validation (owner decision 2026-12-24).
+    A focus tap wins; otherwise sequential attribution: previous validated
+    task (or mission start) -> this validation. Visibility only: effort
+    never changes mission outcome."""
+    if a.focus_started_at is not None:
+        start, source = a.focus_started_at, "focus"
+    else:
+        prev = db.scalar(
+            select(func.max(models.ValidationAttempt.submitted_at))
+            .join(models.MissionAssignment,
+                  models.MissionAssignment.id == models.ValidationAttempt.assignment_id)
+            .where(models.MissionAssignment.mission_id == mission.id,
+                   models.MissionAssignment.id != a.id,
+                   models.ValidationAttempt.passed.is_(True),
+                   models.ValidationAttempt.submitted_at <= completed_at))
+        candidates = [t for t in (mission.started_at, prev) if t is not None]
+        start = max(candidates, key=_aware_utc) if candidates else completed_at
+        source = "sequential"
+    a.effort_minutes = elapsed_minutes(start, completed_at)
+    a.effort_source = source
+
+
+def _effort_status(a: models.MissionAssignment, done: bool) -> str:
+    if not done:
+        return "not_validated"
+    if a.effort_minutes is None:
+        return "untracked"
+    return "met" if a.effort_minutes >= (a.planned_minutes or 0) else "under"
+
 
 def start_mission(db: Session, user: models.User) -> dict:
     mission, od, season, day = ensure_today(db, user)
@@ -1169,6 +1213,7 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
     if passed:
         a.current_validated_attempt_id = attempt.id
         a.validation_state = "validated"
+        _record_effort(db, mission, a, attempt.submitted_at)
         db.flush()
     total, failed, _, _ = _attempt_stats_map(db, [a]).get(a.id, (0, 0, 0, 0))
     return {
@@ -1179,7 +1224,39 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
         "status": "validated" if passed else "not_validated",
         "attempts": total,
         "failed_attempts": failed,
+        "effort_minutes": a.effort_minutes if passed else None,
+        "effort_source": a.effort_source if passed else None,
     }
+
+
+def start_focus(db: Session, user: models.User, assignment_id: uuid.UUID) -> dict:
+    """Record when focused work on one task began. First tap wins; later
+    taps are idempotent no-ops reporting the original timestamp."""
+    mission, od, season, day = ensure_today(db, user)
+    mission = db.scalar(lock(select(models.Mission).where(
+        models.Mission.id == mission.id), db))
+    if mission is None:
+        raise ApiError(404, "mission_not_found", "Mission not found")
+    if od.operational_date != today_ist():
+        raise ApiError(409, "stale_day", "Mission date is no longer today (IST)")
+    if mission.state == "finished":
+        raise ApiError(409, "already_finished", "Mission already finished")
+    if mission.state != "in_progress":
+        raise ApiError(409, "not_started", "Mission must be started before focus tracking")
+    a = db.scalar(lock(select(models.MissionAssignment).where(
+        models.MissionAssignment.id == assignment_id,
+        models.MissionAssignment.mission_id == mission.id), db))
+    if a is None:
+        raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
+    if a.validation_state == "validated":
+        raise ApiError(409, "already_validated", "Assignment already validated")
+    already_started = a.focus_started_at is not None
+    if not already_started:
+        a.focus_started_at = now_utc()
+        db.flush()
+    return {"assignment_id": str(a.id),
+            "focus_started_at": a.focus_started_at.isoformat(),
+            "already_started": already_started}
 
 
 # Streak-safe tracked-only campaigns (owner decision 2026-12-24): their
@@ -1236,10 +1313,12 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
     failed_total = 0
     snapshots = []
     finish_stats = _attempt_stats_map(db, assigns)
+    finish_validated_at = _validated_at_map(db, assigns)
     for a in assigns:
         total, failed, _, _ = finish_stats.get(a.id, (0, 0, 0, 0))
         failed_total += failed
         done = a.validation_state == "validated"
+        v_at = finish_validated_at.get(a.id)
         snapshots.append({
             "campaign_slug": a.campaign_slug,
             "campaign_title": a.campaign_title,
@@ -1248,6 +1327,11 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
             "status": "validated" if done else "not_validated",
             "attempts": total,
             "failed_attempts": failed,
+            "focus_started_at": a.focus_started_at.isoformat() if a.focus_started_at else None,
+            "validated_at": v_at.isoformat() if v_at else None,
+            "effort_minutes": a.effort_minutes,
+            "effort_source": a.effort_source,
+            "effort_status": _effort_status(a, done),
         })
         if not done and a.assignment_kind == "core" and not _is_tracked_only(a):
             db.add(models.BacklogItem(
@@ -1285,6 +1369,7 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
         "extra_work_status": extra_work_status,
         "outcome": outcome,
         "failed_attempt_count": failed_total,
+        "under_effort_count": sum(1 for sn in snapshots if sn["effort_status"] == "under"),
     }
     report = models.DailyReport(
         mission_id=mission.id,
@@ -1342,13 +1427,18 @@ def amend_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
     if passed:
         a.current_validated_attempt_id = attempt.id
         a.validation_state = "validated"
+        _record_effort(db, mission, a, attempt.submitted_at)
     else:
         a.current_validated_attempt_id = None
         a.validation_state = "pending"
+        a.effort_minutes = None
+        a.effort_source = None
     db.flush()
     return {"assignment_id": str(a.id), "attempt_number": attempt.attempt_number,
             "pass_count": pass_count, "passed": passed,
-            "status": "validated" if passed else "not_validated", "amendment": True}
+            "status": "validated" if passed else "not_validated", "amendment": True,
+            "effort_minutes": a.effort_minutes if passed else None,
+            "effort_source": a.effort_source if passed else None}
 
 
 # ---------------------------------------------------------------- metrics / history / backlog
@@ -1923,19 +2013,35 @@ def _close_mission_for_reconciliation(db: Session, mission: models.Mission,
     snapshots = []
     failed_total = 0
     close_stats = _attempt_stats_map(db, assigns)
+    close_validated_at = _validated_at_map(db, assigns)
     for a in assigns:
         total, failed, _, _ = close_stats.get(a.id, (0, 0, 0, 0))
         failed_total += failed
+        done = a.validation_state == "validated"
+        v_at = close_validated_at.get(a.id)
         snapshots.append({
             "campaign_slug": a.campaign_slug,
             "campaign_title": a.campaign_title,
             "assignment_kind": a.assignment_kind,
             "planned_minutes": a.planned_minutes,
-            "status": "validated" if a.validation_state == "validated" else "not_validated",
+            "status": "validated" if done else "not_validated",
             "attempts": total,
             "failed_attempts": failed,
+            "focus_started_at": a.focus_started_at.isoformat() if a.focus_started_at else None,
+            "validated_at": v_at.isoformat() if v_at else None,
+            "effort_minutes": a.effort_minutes,
+            "effort_source": a.effort_source,
+            "effort_status": _effort_status(a, done),
         })
-    minutes = elapsed_minutes(mission.started_at, now) if mission.started_at else 0
+    # Audit fix (2026-12-24): reconciliation may happen days later; elapsed
+    # work time must not count wall-clock beyond the operational date.
+    minutes_end = now
+    if od is not None and mission.started_at is not None:
+        day_end = datetime.combine(
+            od.operational_date + timedelta(days=1), datetime.min.time(), tzinfo=IST)
+        if _aware_utc(day_end) < _aware_utc(now):
+            minutes_end = day_end
+    minutes = elapsed_minutes(mission.started_at, minutes_end) if mission.started_at else 0
     season = db.get(models.Season, mission.season_id) if mission.season_id else None
     payload = {
         "operational_date": od.operational_date.isoformat() if od else None,
@@ -1948,6 +2054,7 @@ def _close_mission_for_reconciliation(db: Session, mission: models.Mission,
         "extra_work_status": mission.extra_work_status,
         "outcome": outcome,
         "failed_attempt_count": failed_total,
+        "under_effort_count": sum(1 for sn in snapshots if sn["effort_status"] == "under"),
         "close_trigger": "reconciliation",
     }
     mission.state = "finished"

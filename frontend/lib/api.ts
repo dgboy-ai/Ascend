@@ -176,6 +176,9 @@ export type TodayAssignment = {
   attempts: number;
   failed_attempts: number;
   backlog_item_id: string | null;
+  focus_started_at: string | null;
+  effort_minutes: number | null;
+  effort_source: string | null;
 };
 
 export type TodayPayload = {
@@ -250,6 +253,8 @@ export type AttemptResult = {
   status: string;
   attempts: number;
   failed_attempts: number;
+  effort_minutes?: number | null;
+  effort_source?: string | null;
 };
 
 export type FinishResult = {
@@ -336,6 +341,14 @@ export function getToday(): Promise<TodayPayload> {
 
 export function startToday(): Promise<TodayPayload> {
   return request<TodayPayload>("/today/start", "POST", {});
+}
+
+export function startFocus(assignmentId: string): Promise<{
+  assignment_id: string;
+  focus_started_at: string;
+  already_started: boolean;
+}> {
+  return request(`/today/campaigns/${assignmentId}/focus-start`, "POST", {});
 }
 
 export function submitAttempt(assignmentId: string, answers: boolean[]): Promise<AttemptResult> {

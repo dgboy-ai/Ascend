@@ -248,6 +248,13 @@ class MissionAssignment(Base):
     )
     validation_state: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Per-task effort tracking (owner decision 2026-12-24): focus tap starts
+    # the clock; effort is recorded at validation. Source is "focus" or
+    # "sequential" (mission start / previous validation -> this validation).
+    focus_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    effort_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effort_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class ValidationAttempt(Base):

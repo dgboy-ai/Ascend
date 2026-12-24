@@ -35,6 +35,7 @@ type TabId = "overview" | "activity" | "discipline";
 type ReportView = {
   outcome: string;
   elapsed_minutes: number;
+  planned_total_minutes?: number | null;
   extraWork?: string;
   assignments: {
     campaign_slug: string;
@@ -43,6 +44,11 @@ type ReportView = {
     attempts: number;
     failed_attempts?: number;
     planned_minutes?: number | null;
+    focus_started_at?: string | null;
+    validated_at?: string | null;
+    effort_minutes?: number | null;
+    effort_source?: string | null;
+    effort_status?: string;
   }[];
 };
 
@@ -168,11 +174,13 @@ export default function MonitorPage() {
         assignments?: ReportView["assignments"];
         outcome?: string;
         elapsed_minutes_actual?: number;
+        planned_total_minutes?: number;
         extra_work_status?: string;
       };
       setReportModal({
         outcome: p.outcome ?? data.outcome ?? "—",
         elapsed_minutes: p.elapsed_minutes_actual ?? data.elapsed_minutes,
+        planned_total_minutes: p.planned_total_minutes ?? null,
         extraWork: p.extra_work_status,
         assignments: p.assignments ?? [],
       });
@@ -524,6 +532,9 @@ export default function MonitorPage() {
               </div>
               <dl className="mt-4 space-y-2 text-[13.5px]">
                 <div className="flex justify-between"><dt className="font-semibold text-slate-500">Time taken</dt><dd className="font-display font-extrabold tabular-nums text-[#102243]">{minutesLabel(reportModal.elapsed_minutes)}</dd></div>
+                {reportModal.planned_total_minutes != null ? (
+                  <div className="flex justify-between"><dt className="font-semibold text-slate-500">Planned total</dt><dd className="font-display font-extrabold tabular-nums text-[#102243]">{minutesLabel(reportModal.planned_total_minutes)}</dd></div>
+                ) : null}
                 <div className="flex justify-between"><dt className="font-semibold text-slate-500">Extra work</dt><dd className="font-display font-extrabold capitalize text-[#102243]">{(reportModal.extraWork ?? "not indicated").replace(/_/g, " ")}</dd></div>
               </dl>
               <ul className="mt-4 space-y-2">
@@ -532,6 +543,14 @@ export default function MonitorPage() {
                     <span className="min-w-0">
                       <span className="block truncate font-display text-[13.5px] font-extrabold text-[#102243]">{a.campaign_title ?? a.campaign_slug}</span>
                       <span className="block text-[11.5px] font-medium text-slate-400">{a.attempts} attempt(s){a.failed_attempts ? ` · ${a.failed_attempts} failed` : ""}</span>
+                      {a.effort_minutes != null ? (
+                        <span className={`block text-[11.5px] font-bold ${a.effort_status === "under" ? "text-rose-600" : "text-slate-500"}`}>
+                          Effort {minutesLabel(a.effort_minutes)} of {minutesLabel(a.planned_minutes ?? null)} planned
+                          {a.effort_status === "under" && a.planned_minutes != null
+                            ? ` · under by ${minutesLabel(a.planned_minutes - a.effort_minutes)}`
+                            : ""}
+                        </span>
+                      ) : null}
                     </span>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${a.status === "validated" ? "bg-[#dcf5e3] text-[#12805c]" : "bg-[#fff1e0] text-[#b45309]"}`}>
                       {a.status === "validated" ? "Validated" : "Not validated"}
@@ -539,7 +558,7 @@ export default function MonitorPage() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-3 text-[11.5px] font-medium italic leading-relaxed text-slate-400">“Time taken” means clock time from start to finish. Reports are immutable once generated.</p>
+              <p className="mt-3 text-[11.5px] font-medium italic leading-relaxed text-slate-400">“Time taken” means clock time from start to finish. Per-task effort is focus-timer time, or a sequential estimate when no focus tap was recorded. Reports are immutable once generated.</p>
             </div>
           </div>
         ) : null}
