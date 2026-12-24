@@ -314,14 +314,20 @@ export type PlanSeasonInput = {
     planned_minutes?: number;
     is_compulsory?: boolean;
   }[];
+  remove_campaign_slugs?: string[];
 };
 
-export function getPlan(): Promise<{ seasons: PlannedSeason[] }> {
-  return request<{ seasons: PlannedSeason[] }>("/onboarding/plan", "GET");
+export type PlanPayload = {
+  seasons: PlannedSeason[];
+  carryover_from?: { slug: string; title: string }[];
+};
+
+export function getPlan(): Promise<PlanPayload> {
+  return request<PlanPayload>("/onboarding/plan", "GET");
 }
 
-export function savePlan(seasons: PlanSeasonInput[]): Promise<{ seasons: PlannedSeason[] }> {
-  return request<{ seasons: PlannedSeason[] }>("/onboarding/plan", "PUT", { seasons });
+export function savePlan(seasons: PlanSeasonInput[]): Promise<PlanPayload> {
+  return request<PlanPayload>("/onboarding/plan", "PUT", { seasons });
 }
 
 export function getToday(): Promise<TodayPayload> {

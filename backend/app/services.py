@@ -231,7 +231,7 @@ def ensure_draft_season(db: Session, user: models.User) -> models.Season:
     draft = models.Season(
         user_id=user.id,
         curriculum_version_id=version.id,
-        name="Season 01 \u2014 Independent Programmer",
+        name="Season 01: Independent Programmer",
         objectives=SEASON_OBJECTIVES,
         status="draft",
         activation_date=None,
@@ -413,14 +413,14 @@ def season_payload(db: Session, season: models.Season | None) -> dict | None:
 
 PLANNED_SEASON_PRESETS: list[dict] = [
     dict(
-        number=2, name="Season 02 — Builder",
+        number=2, name="Season 02: Builder",
         objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking practice compulsory.",
         campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "primary", 120, False),
                    ("communication-leadership", "continuous", 30, True),
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
-        number=3, name="Season 03 — Engineer",
+        number=3, name="Season 03: Engineer",
         objectives="Raise engineering standard: Amazon-level design and LLD alongside DSA, with AI Engineering continuous.",
         campaigns=[("dsa", "primary", 120, False), ("amazon-level-engineering", "primary", 120, False),
                    ("ai-engineering", "continuous", 60, False),
@@ -428,7 +428,7 @@ PLANNED_SEASON_PRESETS: list[dict] = [
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
-        number=4, name="Season 04 — Cloud",
+        number=4, name="Season 04: Cloud",
         objectives="Ship on AWS: cloud fundamentals plus AI LLMOps/deployment, DSA kept continuous.",
         campaigns=[("aws-cloud", "primary", 120, False), ("ai-engineering", "primary", 120, False),
                    ("dsa", "continuous", 60, False),
@@ -436,7 +436,7 @@ PLANNED_SEASON_PRESETS: list[dict] = [
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
-        number=5, name="Season 05 — Frontier",
+        number=5, name="Season 05: Frontier",
         objectives="Frontier depth: advanced AI and a hardened project inventory, DSA continuous.",
         campaigns=[("ai-engineering", "primary", 120, False), ("project-inventory", "primary", 120, False),
                    ("dsa", "continuous", 60, False),
@@ -444,7 +444,7 @@ PLANNED_SEASON_PRESETS: list[dict] = [
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
-        number=6, name="Season 06 — Proof",
+        number=6, name="Season 06: Proof",
         objectives="Proof of work: deepen the three inventory projects with AI-assisted development discipline.",
         campaigns=[("project-inventory", "primary", 120, False), ("ai-assisted-development", "primary", 120, False),
                    ("core-cs-aptitude", "continuous", 60, False),
@@ -452,7 +452,7 @@ PLANNED_SEASON_PRESETS: list[dict] = [
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
-        number=7, name="Season 07 — Challenger",
+        number=7, name="Season 07: Challenger",
         objectives="Interview core season: Core CS & aptitude primary, communication primary, DSA continuous.",
         campaigns=[("core-cs-aptitude", "primary", 120, False),
                    ("communication-leadership", "primary", 60, True),
@@ -507,7 +507,22 @@ def planned_seasons_payload(db: Session, user: models.User) -> dict:
     ensure_draft_season(db, user)
     ensure_planned_seasons(db, user)
     rows = planned_seasons(db, user.id)
-    return {"seasons": [season_payload(db, s) for s in rows]}
+    # Campaigns of the season preceding the planned set (Season 01): the
+    # planner uses these to label Follow-up / Returns / New per campaign.
+    current = get_active_season(db, user.id)
+    if current is None:
+        current = db.scalars(select(models.Season).where(
+            models.Season.user_id == user.id,
+            models.Season.status == "draft",
+        ).order_by(models.Season.created_at, models.Season.id)).first()
+    carryover: list[dict] = []
+    if current is not None:
+        payload = season_payload(db, current)
+        if payload:
+            carryover = [{"slug": c["slug"], "title": c["title"]}
+                         for c in payload["campaigns"]]
+    return {"seasons": [season_payload(db, s) for s in rows],
+            "carryover_from": carryover}
 
 
 def save_planned_seasons(db: Session, user: models.User, entries: list[dict]) -> dict:

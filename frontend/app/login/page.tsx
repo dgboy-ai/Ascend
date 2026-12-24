@@ -208,9 +208,9 @@ export default function LoginPage() {
             ) : null}
             <label className="block">
               <span className={labelCls}>{mode === "reset" ? "New password" : "Password"}</span>
-              <span className="relative block">
+              <span className="mt-2 flex items-stretch gap-2">
                 <input
-                  className={`${inputCls} pr-16`}
+                  className="h-[52px] min-w-0 flex-1 rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-4 text-[15px] font-semibold text-[#102243] shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] outline-none transition placeholder:font-medium placeholder:text-slate-400 focus:border-[#2456e6] focus:bg-white focus:ring-4 focus:ring-[#2456e6]/15"
                   type={showPassword ? "text" : "password"}
                   required
                   minLength={10}
@@ -223,8 +223,20 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-pressed={showPassword}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[8px] px-2 py-1.5 font-display text-[11px] font-extrabold text-[#2456e6] active:bg-slate-100"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="flex min-h-[52px] shrink-0 items-center gap-1.5 rounded-[14px] border border-[#c7dbfc] bg-[#e8f0fe] px-4 font-display text-[12px] font-extrabold text-[#2456e6] transition active:scale-95"
                 >
+                  {showPassword ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6.5 0-10-8-10-8a20.62 20.62 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a20.5 20.5 0 0 1-2.16 3.19M14.12 14.12A3 3 0 1 1 9.88 9.88" />
+                      <line x1="2" y1="2" x2="22" y2="22" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
                   {showPassword ? "Hide" : "Show"}
                 </button>
               </span>

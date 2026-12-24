@@ -15,6 +15,7 @@ import RoadmapCampaignCard from "@/components/RoadmapCampaignCard";
 import SeasonPlanner from "@/components/SeasonPlanner";
 import { ErrorStateFull, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
+import { slugForRoadmapId } from "@/lib/campaignSlugs";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
 import {
   ApiError,
@@ -285,29 +286,13 @@ export default function OnboardingPage() {
     }
   }
 
-  // Roadmap card ids differ from backend campaign slugs for most campaigns;
-  // map explicitly so add/remove talks to the API in backend slugs.
-  const ROADMAP_SLUG: Record<string, string> = {
-    foundation: "foundation",
-    dsa: "dsa",
-    ai: "ai-engineering",
-    amazon: "amazon-level-engineering",
-    aws: "aws-cloud",
-    corecs: "core-cs-aptitude",
-    communication: "communication-leadership",
-    "ai-assisted": "ai-assisted-development",
-    projects: "project-inventory",
-    sidequests: "side-quests",
-    career: "career-ship",
-  };
-
   const availableToAdd = PROJECT_ASCEND_CAMPAIGNS.filter(
-    (c) => !planCampaigns.some((p) => p.slug === (ROADMAP_SLUG[c.id] ?? c.id))
+    (c) => !planCampaigns.some((p) => p.slug === slugForRoadmapId(c.id))
   );
 
   async function addPlanCampaign(roadmapId: string) {
     const campaign = PROJECT_ASCEND_CAMPAIGNS.find((c) => c.id === roadmapId);
-    const slug = ROADMAP_SLUG[roadmapId] ?? roadmapId;
+    const slug = slugForRoadmapId(roadmapId);
     if (!campaign || planCampaigns.some((p) => p.slug === slug)) return;
     const previous = planCampaigns;
     setPlanCampaigns([...planCampaigns, {
@@ -470,12 +455,12 @@ export default function OnboardingPage() {
               Plan future seasons
             </h1>
             <p className="mt-1.5 text-[14px] font-medium leading-snug text-slate-500">
-              Your previous season is complete. Review the planned seasons below —
+              Your previous season is complete. Review the planned seasons below:
               edit dates and campaigns, or leave the recommendations as-is. Each
               activates automatically when due.
             </p>
             <div className="mt-5">
-              <SeasonPlanner doneLabel="Done" onDone={() => router.replace("/")} />
+              <SeasonPlanner intro={false} doneLabel="Done" onDone={() => router.replace("/")} />
             </div>
           </section>
         ) : null}
@@ -486,11 +471,11 @@ export default function OnboardingPage() {
               Plan future seasons
             </h1>
             <p className="mt-1.5 text-[14px] font-medium leading-snug text-slate-500">
-              Season 01 is set. These recommendations cover Seasons 02–07 — tweak
-              anything or skip; you can edit them anytime from Campaigns.
+              Season 01 is set. These recommendations cover Seasons 02 to 07.
+              Tweak anything or skip; you can edit them anytime from Campaigns.
             </p>
             <div className="mt-5">
-              <SeasonPlanner doneLabel="Continue to Today" onDone={() => router.replace("/")} />
+              <SeasonPlanner intro={false} doneLabel="Continue to Today" onDone={() => router.replace("/")} />
             </div>
           </section>
         ) : null}

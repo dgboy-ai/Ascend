@@ -2,7 +2,7 @@
  * Static assets (/_next/static, fonts, icons): cache-first with background
  * refresh. Navigations: network-first, cached-shell fallback when offline.
  * API calls (/api/*) are NEVER intercepted or cached. */
-const CACHE = "ascend-shell-v2";
+const CACHE = "ascend-shell-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

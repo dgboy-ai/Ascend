@@ -169,3 +169,41 @@ def test_planned_future_start_stays_planned_after_completion(client):
     assert boot["onboarding"]["season"]["status"] == "planned"
     # Still exactly the six presets; no duplicate draft was invented.
     assert len(get_plan(client)) == 6
+
+
+def test_plan_payload_carryover_and_colon_names(client):
+    register(client)
+    raw = client.get("/onboarding/plan")
+    assert raw.status_code == 200, raw.text
+    payload = raw.json()
+    # Season 01 (draft) campaigns seed the Follow-up badges for Season 02.
+    assert [c["slug"] for c in payload["carryover_from"]] == [
+        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+    assert all("\u2014" not in s["name"] for s in payload["seasons"])
+    assert payload["seasons"][0]["name"] == "Season 02: Builder"
+
+
+def test_planner_add_and_remove_campaigns(client):
+    register(client)
+    seasons = get_plan(client)
+    s02 = copy.deepcopy(seasons[0])
+    assert "career-ship" in [c["slug"] for c in s02["campaigns"]]
+
+    # Remove Career & Ship from Season 02 via remove_campaign_slugs.
+    s02["campaigns"] = [c for c in s02["campaigns"] if c["slug"] != "career-ship"]
+    s02["remove_campaign_slugs"] = ["career-ship"]
+    assert put_plan(client, [s02]).status_code == 200
+    after = get_plan(client)[0]
+    assert "career-ship" not in [c["slug"] for c in after["campaigns"]]
+
+    # Add The Foundation to Season 02 (new slug in the campaigns patch).
+    again = copy.deepcopy(after)
+    again["campaigns"].append({
+        "slug": "foundation", "mode": "continuous",
+        "planned_minutes": 30, "is_compulsory": False})
+    r = put_plan(client, [again])
+    assert r.status_code == 200, r.text
+    final = get_plan(client)[0]
+    foundation = next(c for c in final["campaigns"] if c["slug"] == "foundation")
+    assert foundation["mode"] == "continuous"
+    assert foundation["planned_minutes"] == 30
