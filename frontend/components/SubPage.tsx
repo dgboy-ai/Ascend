@@ -46,7 +46,7 @@ export default function SubPage({
           </div>
           {children}
         </main>
-        <BottomNav active={null} />
+        <BottomNav />
       </div>
     </div>
   );

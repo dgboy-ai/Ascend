@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const svgProps = {
   fill: "none",
@@ -60,13 +63,20 @@ const ITEMS: NavItem[] = [
 export default function BottomNav({
   active,
 }: {
-  active: "Today" | "Campaigns" | "Monitor" | "Journal" | null;
+  /** Explicit active tab; omit to derive it from the current pathname. */
+  active?: "Today" | "Campaigns" | "Monitor" | "Journal" | null;
 }) {
+  const pathname = usePathname();
+  const derived =
+    ITEMS.find(
+      (i) => i.href && (pathname === i.href || (i.href !== "/" && pathname.startsWith(`${i.href}/`)))
+    )?.label ?? null;
+  const effectiveActive = active !== undefined ? active : derived;
   return (
     <nav className="fixed bottom-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 border-t-[3px] border-slate-300 bg-white pb-[max(env(safe-area-inset-bottom),8px)] shadow-[0_-4px_14px_rgba(15,23,42,0.06)]">
       <div className="grid grid-cols-4 divide-x-2 divide-slate-200">
         {ITEMS.map((item) => {
-          const isActive = item.label === active;
+          const isActive = item.label === effectiveActive;
           const content = (
             <>
               <span
