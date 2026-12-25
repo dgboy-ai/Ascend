@@ -14,7 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app import models  # noqa: E402
-from app.config import get_settings  # noqa: E402
+from app.config import _normalize_database_url, get_settings  # noqa: E402
 
 config = context.config
 if config.config_file_name is not None:
@@ -27,7 +27,7 @@ def database_url() -> str:
     # Explicit DATABASE_URL env wins; otherwise settings (includes backend/.env).
     env_url = os.environ.get("DATABASE_URL")
     if env_url:
-        return env_url
+        return _normalize_database_url(env_url)
     return get_settings().database_url
 
 

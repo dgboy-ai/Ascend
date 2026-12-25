@@ -110,3 +110,17 @@ def test_password_reset_throttled_after_ten_failures(client):
                           "recovery_code": "AAAA-BBBB",
                           "new_password": "brand-new-password-1"})
     assert r.status_code == 429, r.text
+
+
+def test_database_url_normalization_for_provider_strings():
+    # Neon-style plain postgresql:// must become psycopg3 dialect; paste
+    # whitespace/quotes are stripped; sqlite and already-normalized pass through.
+    from app.config import _normalize_database_url
+
+    assert _normalize_database_url(
+        "postgresql://u:p@ep-x.ap-southeast-1.aws.neon.tech/db?sslmode=require"
+    ).startswith("postgresql+psycopg://u:p@ep-x.")
+    assert _normalize_database_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert _normalize_database_url("  postgresql://u:p@h/db\n") == "postgresql+psycopg://u:p@h/db"
+    assert _normalize_database_url('"sqlite:///tmp/x.db"') == "sqlite:///tmp/x.db"
+    assert _normalize_database_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"

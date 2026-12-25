@@ -20,6 +20,17 @@ def _load_dotenv() -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _normalize_database_url(url: str) -> str:
+    """Providers (Neon etc.) hand out plain postgresql:// URLs; this app's
+    SQLAlchemy driver is psycopg3, so rewrite the scheme. Whitespace is
+    stripped (paste-safe). SQLite/test URLs pass through unchanged."""
+    cleaned = "".join(url.split()).strip().strip('"').strip("'")
+    for prefix in ("postgresql://", "postgres://"):
+        if cleaned.startswith(prefix):
+            return "postgresql+psycopg://" + cleaned[len(prefix):]
+    return cleaned
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = "postgresql+psycopg://ascend:ascend@localhost:5432/ascend"
@@ -40,10 +51,10 @@ class Settings:
     def from_env(cls) -> "Settings":
         _load_dotenv()
         return cls(
-            database_url=os.environ.get(
+            database_url=_normalize_database_url(os.environ.get(
                 "DATABASE_URL",
                 "postgresql+psycopg://ascend:ascend@localhost:5432/ascend",
-            ),
+            )),
             secret_key=os.environ.get("ASCEND_SECRET_KEY", "dev-insecure-change-me"),
             cookie_secure=os.environ.get("ASCEND_COOKIE_SECURE", "").lower()
             in {"1", "true", "yes"},

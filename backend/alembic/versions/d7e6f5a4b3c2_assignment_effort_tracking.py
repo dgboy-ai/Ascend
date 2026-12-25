@@ -22,16 +22,32 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+def _columns(bind) -> set:
+    return {c["name"] for c in sa.inspect(bind).get_columns("mission_assignments")}
+
+
 def upgrade() -> None:
-    op.add_column("mission_assignments",
-                  sa.Column("focus_started_at", sa.DateTime(timezone=True), nullable=True))
-    op.add_column("mission_assignments",
-                  sa.Column("effort_minutes", sa.Integer(), nullable=True))
-    op.add_column("mission_assignments",
-                  sa.Column("effort_source", sa.String(length=32), nullable=True))
+    # Idempotent: a pooled-connection retry mid-migration can re-enter this
+    # revision after a partial apply (observed on Neon pooler 2026-12-24).
+    bind = op.get_bind()
+    cols = _columns(bind)
+    if "focus_started_at" not in cols:
+        op.add_column("mission_assignments",
+                      sa.Column("focus_started_at", sa.DateTime(timezone=True), nullable=True))
+    if "effort_minutes" not in cols:
+        op.add_column("mission_assignments",
+                      sa.Column("effort_minutes", sa.Integer(), nullable=True))
+    if "effort_source" not in cols:
+        op.add_column("mission_assignments",
+                      sa.Column("effort_source", sa.String(length=32), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("mission_assignments", "effort_source")
-    op.drop_column("mission_assignments", "effort_minutes")
-    op.drop_column("mission_assignments", "focus_started_at")
+    bind = op.get_bind()
+    cols = _columns(bind)
+    if "effort_source" in cols:
+        op.drop_column("mission_assignments", "effort_source")
+    if "effort_minutes" in cols:
+        op.drop_column("mission_assignments", "effort_minutes")
+    if "focus_started_at" in cols:
+        op.drop_column("mission_assignments", "focus_started_at")
