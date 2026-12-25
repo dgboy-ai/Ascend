@@ -66,29 +66,36 @@ def issue_recovery_code(db, email: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Ascend owner account administration")
+    parser = argparse.ArgumentParser(description="Ascend account administration")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--show-owner", action="store_true", help="Print the owner email")
+    group.add_argument("--show-owner", action="store_true", help="List account emails")
     group.add_argument("--reset-password", action="store_true",
-                       help="Interactively set a new owner password")
+                       help="Interactively set a new account password")
     group.add_argument("--new-recovery-code", action="store_true",
                        help="Generate a fresh one-time recovery code (printed once)")
+    parser.add_argument("--email", default=None,
+                        help="Target account email (default: first account)")
     args = parser.parse_args(argv)
 
     factory = _session_factory()
     db = factory()
     try:
         if args.show_owner:
-            email = show_owner(db)
-            if email:
-                print(f"Owner account: {email}")
+            emails = [u.email for u in db.scalars(select(models.User)).all()]
+            if emails:
+                for addr in emails:
+                    print(f"Account: {addr}")
             else:
-                print("No owner account yet. Register one at /login (New account).")
+                print("No account yet. Register one at /login (New account).")
             return 0
 
-        email = show_owner(db)
+        email = args.email.strip().lower() if args.email else show_owner(db)
         if not email:
-            print("No owner account yet. Register one at /login (New account).", file=sys.stderr)
+            print("No account yet. Register one at /login (New account).", file=sys.stderr)
+            return 1
+        exists = db.scalar(select(models.User).where(models.User.email == email)) is not None
+        if not exists:
+            print(f"No account with email {email}.", file=sys.stderr)
             return 1
 
         if args.reset_password:

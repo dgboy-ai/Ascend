@@ -214,12 +214,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------------------------------------------------------- auth
     @app.post("/auth/register-owner", status_code=201)
     def register_owner(body: RegisterIn, db: Session = Depends(get_db)) -> JSONResponse:
-        existing = db.scalar(select(models.User).limit(1))
-        if existing is not None:
-            raise HTTPException(status_code=409, detail="Owner already registered")
+        # Invite-only: registration closes once ASCEND_MAX_USERS accounts
+        # exist (default 2: owner + one friend). No public signup.
+        user_count = len(db.scalars(select(models.User.id)).all())
+        if user_count >= settings.max_users:
+            raise HTTPException(status_code=409, detail="Registration closed")
         user = models.User(email=body.email, password_hash=hash_password(body.password))
         db.add(user)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Email already registered")
         db.add(models.UserProfile(user_id=user.id, display_name=body.display_name))
         db.add(models.UserSettings(user_id=user.id))
         # Registration prepares the draft season proposal only. Activation
@@ -227,7 +233,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         draft = services.ensure_draft_season(db, user)
         db.add(models.AuditEvent(user_id=user.id, actor="user", action="owner_registered",
                                  entity_type="user", entity_id=str(user.id), payload={}))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Email already registered")
         resp = JSONResponse(status_code=201, content={
             "id": str(user.id), "email": user.email,
             "onboarding": {"completed": False, "step": "welcome"},

@@ -74,7 +74,7 @@ export default function LoginPage() {
       router.replace(nextRef.current ?? takeReturnTo() ?? "/");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && mode === "register") {
-        setError("Owner account already exists. Sign in instead.");
+        setError("Registration is closed. Sign in instead.");
       } else if (err instanceof ApiError && (err.kind === "network" || err.kind === "timeout")) {
         setError("Couldn’t reach the Ascend server. Check your connection and try again in a moment.");
       } else if (err instanceof ApiError && err.kind === "server") {
@@ -149,14 +149,14 @@ export default function LoginPage() {
           </div>
 
           <h1 className="mt-6 font-display text-[21px] font-extrabold leading-tight text-[#0b1b3a]">
-            {mode === "login" ? "Welcome back" : mode === "reset" ? "Reset your password" : "Create owner account"}
+            {mode === "login" ? "Welcome back" : mode === "reset" ? "Reset your password" : "Create account"}
           </h1>
           <p className="mt-1 text-[13.5px] font-medium leading-snug text-slate-500">
             {mode === "login"
               ? "Sign in to continue today's mission."
               : mode === "reset"
                 ? "Enter your email, recovery code and a new password."
-                : "One-time setup. Registration closes after this."}
+                : "Invite-only. Registration closes once all invited accounts exist."}
           </p>
 
           {notice ? (
@@ -317,7 +317,7 @@ export default function LoginPage() {
         </section>
 
         <p className="mx-auto mt-6 max-w-[320px] text-center text-[12.5px] font-medium leading-relaxed text-slate-400">
-          Ascend is a single-owner app. Your missions, journal and reports stay
+          Ascend is a private app for invited users. Your missions, journal and reports stay
           in your private PostgreSQL database.
         </p>
       </div>

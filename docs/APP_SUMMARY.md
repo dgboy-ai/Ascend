@@ -10,7 +10,7 @@ and current state. Canonical detail lives in `docs/RULEBOOK.md` (behavior),
 
 ## 1. What Ascend is, and why it was built
 
-Ascend is a **private, single-owner, mobile-first personal operating system** for
+Ascend is a **private, invite-only (default max 2 accounts), mobile-first personal operating system** for
 one person's multi-year engineering campaign ("Project Ascend", Dec 2026 → May 2028).
 It turns a long roadmap (DSA, AI engineering, communication, cloud, core CS,
 projects, internship hunt) into **one honest mission per day**: start the day,
@@ -85,8 +85,8 @@ At most **2 primary** campaigns per season (enforced client + server).
 
 ## 3. Pages (frontend routes, `frontend/app/`)
 
-- **`/login`** — Sign in / New account (one-time owner registration; closes once
-  an owner exists) / Forgot password (single-use recovery code generated while
+- **`/login`** — Sign in / New account (invite-only registration; closes at
+  `ASCEND_MAX_USERS`, default 2) / Forgot password (single-use recovery code generated while
   signed in; generic errors). Show/hide password pill (52px touch target).
   Handles `?next=` + `?expired=1` session-expiry returns, restoring stashed work.
 - **`/onboarding`** — 4 steps, persisted server-side (`PUT /onboarding/step`):
@@ -260,7 +260,7 @@ no avoidable-failure penalty and no streak credit.
 
 ## 10. Auth & security
 
-Single-owner account. Argon2id password hashing; HMAC session tokens in
+Invite-only accounts (registration closes at `ASCEND_MAX_USERS`, default 2; every query is user-scoped, verified by cross-user isolation tests). Argon2id password hashing; HMAC session tokens in
 HttpOnly cookies carrying a password fingerprint (any password change/reset
 invalidates all sessions); one-time hashed recovery codes (generatable while
 signed in, CLI fallback `python -m app.manage_owner`); login/reset throttling
@@ -295,7 +295,7 @@ but keeps curriculum reference data.
 
 ## 12. Data model (25 tables)
 
-`users` (single owner), `owner_recovery_codes`, `user_profiles`,
+`users` (invite-only, max 2 by default), `owner_recovery_codes`, `user_profiles`,
 `user_settings`, `curriculum_versions`, `campaigns`, `seasons`,
 `season_campaigns`, `operational_days`, `missions`, `mission_assignments`
 (+ focus/effort columns), `validation_attempts`, `daily_reports`, `app_visits`,

@@ -28,13 +28,20 @@ def register(client, email="owner@example.com", password="correct-horse-1"):
     return r
 
 
-def test_register_owner_once_and_login(client):
+def test_register_two_users_and_login(client):
     r = register(client)
     assert r.status_code == 201, r.text
     assert r.json()["email"] == "owner@example.com"
 
+    # Invite-only cap is 2 (owner ruling 2026-12-24): second account allowed.
     r2 = register(client, email="second@example.com")
-    assert r2.status_code == 409
+    assert r2.status_code == 201, r2.text
+
+    # At the cap, further registration (incl. duplicate email) is closed.
+    dup = client.post("/auth/register-owner",
+                      json={"email": "owner@example.com", "password": "correct-horse-1",
+                            "display_name": "Copy"}, headers=MUT)
+    assert dup.status_code == 409
 
     bad = client.post("/auth/login", json={"email": "owner@example.com", "password": "wrong-password"})
     assert bad.status_code == 401

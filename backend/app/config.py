@@ -42,6 +42,9 @@ class Settings:
     create_tables: bool = True
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     enable_docs: bool = False
+    # Invite-only registration cap (owner + friend by default). Raise via
+    # ASCEND_MAX_USERS if the circle ever grows; never public signup.
+    max_users: int = 2
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -71,6 +74,7 @@ class Settings:
                 "ASCEND_ENABLE_DOCS", "false"
             ).lower()
             in {"1", "true", "yes"},
+            max_users=max(1, int(os.environ.get("ASCEND_MAX_USERS", "2") or 2)),
         )
 
 
