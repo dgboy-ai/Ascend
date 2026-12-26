@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { SkeletonRows } from "@/components/LoadingSkeleton";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import {
   ApiError,
@@ -122,7 +123,7 @@ export default function NotificationsPage() {
 
       <div className="mt-4 space-y-3">
         {loading ? (
-          <p className="py-8 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+          <SkeletonRows count={3} />
         ) : loadError && rows.length === 0 ? (
           <ErrorStateSection
             info={loadError}

@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { InlineLoader, SkeletonRows } from "@/components/LoadingSkeleton";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { ApiError, getBootstrap, getPlan, type CompletedSeason, type OnboardingSeason } from "@/lib/api";
 import { PROJECT_ASCEND_CAMPAIGNS } from "@/lib/roadmap";
@@ -76,7 +77,10 @@ export default function CampaignsPage() {
   return (
     <SubPage title="Campaigns" subtitle="Your live season, from your approved plan">
       {loading ? (
-        <p className="py-12 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+        <div className="mt-5">
+          <InlineLoader label="Loading campaigns" />
+          <SkeletonRows count={3} />
+        </div>
       ) : loadError ? (
         <div className="mt-5">
           <ErrorStateSection

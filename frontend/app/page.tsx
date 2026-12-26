@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
 import { ElapsedLabel, IstClock, useIstNow } from "@/components/IstClock";
+import { PageSplash } from "@/components/LoadingSkeleton";
 import {
   ErrorInline,
   ErrorStateFull,
@@ -838,18 +839,7 @@ export default function TodayPage() {
       : { label: "Not started", classes: "bg-[#eef2f7] text-slate-600" };
 
   if (bootstrapping) {
-    return (
-      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="flex min-h-dvh w-full max-w-[430px] flex-col items-center justify-center border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] px-6 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
-          <p className="bg-gradient-to-r from-[#12275a] to-[#2456e6] bg-clip-text font-display text-[30px] font-extrabold tracking-[-0.02em] text-transparent">
-            Ascend
-          </p>
-          <p className="mt-3 font-display text-[14px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
-            Loading today…
-          </p>
-        </div>
-      </div>
-    );
+    return <PageSplash label="Loading today" />;
   }
 
   if (bootstrapError) {

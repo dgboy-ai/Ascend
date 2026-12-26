@@ -56,6 +56,19 @@ body {
   }
 }
 
+/* Ascend loader ring — transform-only rotation (GPU composited, no repaint/
+   layout thrash, so it stays smooth on phones). Conic-gradient arc in brand
+   blue→violet with a soft fade tail; centre mountain glyph stays static. */
+.ascend-ring {
+  animation: ascend-spin 0.9s linear infinite;
+  will-change: transform;
+}
+@keyframes ascend-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .day-pill-glow {
     animation: none;
@@ -63,6 +76,9 @@ body {
   .modal-pop,
   .modal-overlay {
     animation: none;
+  }
+  .ascend-ring {
+    animation-duration: 2.4s;
   }
 }
 

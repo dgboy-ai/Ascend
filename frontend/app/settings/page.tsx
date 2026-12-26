@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { SkeletonFormFields } from "@/components/LoadingSkeleton";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import {
@@ -205,7 +206,9 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <SubPage title="Settings" subtitle="Routine, protection and account">
-        <p className="mt-10 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+        <div className="mt-6">
+          <SkeletonFormFields count={4} />
+        </div>
       </SubPage>
     );
   }

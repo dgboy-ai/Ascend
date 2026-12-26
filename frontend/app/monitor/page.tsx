@@ -15,6 +15,7 @@ import BottomNav from "@/components/BottomNav";
 import SiteHeader from "@/components/SiteHeader";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { useIstNow } from "@/components/IstClock";
+import { InlineLoader, SkeletonRows } from "@/components/LoadingSkeleton";
 import {
   ApiError,
   getBacklog,
@@ -247,7 +248,10 @@ export default function MonitorPage() {
           </div>
 
           {loading ? (
-            <p className="py-12 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+            <div className="mt-4">
+              <InlineLoader label="Loading monitor" />
+              <SkeletonRows count={3} />
+            </div>
           ) : tab === "overview" ? (
             <>
               <section className={`${cardCls} mt-4`}>

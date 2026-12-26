@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 
 import RoadmapCampaignCard from "@/components/RoadmapCampaignCard";
 import SeasonPlanner from "@/components/SeasonPlanner";
+import { PageSplash } from "@/components/LoadingSkeleton";
 import { ErrorStateFull, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
 import { slugForRoadmapId } from "@/lib/campaignSlugs";
@@ -201,18 +202,7 @@ export default function OnboardingPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="flex min-h-dvh w-full max-w-[430px] flex-col items-center justify-center border-x-2 border-slate-300 bg-white px-6 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
-          <p className="bg-gradient-to-r from-[#12275a] to-[#2456e6] bg-clip-text font-display text-[30px] font-extrabold tracking-[-0.02em] text-transparent">
-            Ascend
-          </p>
-          <p className="mt-3 font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
-            Loading…
-          </p>
-        </div>
-      </div>
-    );
+    return <PageSplash label="Loading" />;
   }
 
   if (bootError) {

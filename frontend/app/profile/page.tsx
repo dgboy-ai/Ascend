@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
+import { SkeletonFormFields } from "@/components/LoadingSkeleton";
 import { ErrorStateSection, errorInfo, type ErrorInfo } from "@/components/ErrorState";
 import { ApiError, getProfile, patchProfile, type ProfilePayload } from "@/lib/api";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
@@ -101,7 +102,9 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <SubPage title="Profile" subtitle="Personal, academic and career details">
-        <p className="mt-10 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">Loading…</p>
+        <div className="mt-6">
+          <SkeletonFormFields count={4} />
+        </div>
       </SubPage>
     );
   }

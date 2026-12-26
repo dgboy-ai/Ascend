@@ -27,11 +27,11 @@ test("unauthenticated planner redirects to login with return path", async ({ pag
 
 test("login password visibility toggle works", async ({ page }) => {
   await page.goto("/login");
-  const field = page.getByLabel(/Password/i);
+  const field = page.locator('input[autocomplete="current-password"]');
   await field.fill("correct-horse-1");
   await expect(field).toHaveAttribute("type", "password");
-  await page.getByRole("button", { name: "Show" }).click();
+  await page.getByRole("button", { name: "Show password" }).click();
   await expect(field).toHaveAttribute("type", "text");
-  await page.getByRole("button", { name: "Hide" }).click();
+  await page.getByRole("button", { name: "Hide password" }).click();
   await expect(field).toHaveAttribute("type", "password");
 });

@@ -18,6 +18,7 @@ import {
   type ErrorInfo,
 } from "@/components/ErrorState";
 import { slugForRoadmapId } from "@/lib/campaignSlugs";
+import { InlineLoader } from "@/components/LoadingSkeleton";
 import {
   getPlan,
   savePlan,
@@ -263,11 +264,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done", intro = true
   }
 
   if (loading) {
-    return (
-      <p className="py-10 text-center font-display text-[13px] font-extrabold uppercase tracking-[0.08em] text-slate-400">
-        Loading future seasons…
-      </p>
-    );
+    return <InlineLoader label="Loading future seasons" />;
   }
 
   if (error && seasons.length === 0) {
