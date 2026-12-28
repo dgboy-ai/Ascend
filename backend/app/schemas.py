@@ -103,6 +103,9 @@ class ResetPasswordIn(BaseModel):
 
 class AttemptIn(BaseModel):
     answers: list[bool]
+    # Optional honest-effort override at validation: minutes actually studied
+    # when the timer kept counting through a break the user forgot to pause.
+    effort_override_minutes: int | None = Field(default=None, ge=0, le=1440)
 
     @field_validator("answers")
     @classmethod
@@ -151,6 +154,8 @@ class SettingsPatch(BaseModel):
     notify_unstarted: bool | None = None
     notify_unfinished: bool | None = None
     notify_next_day: bool | None = None
+    dsa_first_lock: bool | None = None
+    dsa_current_task_num: int | None = Field(default=None, ge=1, le=200)
 
     @field_validator("quiet_start", "quiet_end")
     @classmethod

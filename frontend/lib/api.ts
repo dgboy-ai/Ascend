@@ -177,6 +177,8 @@ export type TodayAssignment = {
   failed_attempts: number;
   backlog_item_id: string | null;
   focus_started_at: string | null;
+  focus_paused_at?: string | null;
+  focus_accumulated_seconds?: number;
   effort_minutes: number | null;
   effort_source: string | null;
 };
@@ -346,14 +348,41 @@ export function startToday(): Promise<TodayPayload> {
 export function startFocus(assignmentId: string): Promise<{
   assignment_id: string;
   focus_started_at: string;
+  focus_paused_at?: string | null;
+  focus_accumulated_seconds?: number;
   already_started: boolean;
 }> {
   return request(`/today/campaigns/${assignmentId}/focus-start`, "POST", {});
 }
 
-export function submitAttempt(assignmentId: string, answers: boolean[]): Promise<AttemptResult> {
+export function pauseFocus(assignmentId: string): Promise<{
+  assignment_id: string;
+  focus_started_at: string;
+  focus_paused_at: string;
+  focus_accumulated_seconds: number;
+}> {
+  return request(`/today/campaigns/${assignmentId}/focus-pause`, "POST", {});
+}
+
+export function resumeFocus(assignmentId: string): Promise<{
+  assignment_id: string;
+  focus_started_at: string;
+  focus_paused_at: null;
+  focus_accumulated_seconds: number;
+}> {
+  return request(`/today/campaigns/${assignmentId}/focus-resume`, "POST", {});
+}
+
+export function submitAttempt(
+  assignmentId: string,
+  answers: boolean[],
+  effortOverrideMinutes?: number
+): Promise<AttemptResult> {
   return request<AttemptResult>(`/today/campaigns/${assignmentId}/validation-attempts`, "POST", {
     answers,
+    ...(effortOverrideMinutes !== undefined
+      ? { effort_override_minutes: effortOverrideMinutes }
+      : {}),
   });
 }
 
@@ -406,6 +435,7 @@ export type ProfilePayload = {
 export type UserSettingsPayload = {
   timezone_name: string; quiet_start: string; quiet_end: string;
   notify_unstarted: boolean; notify_unfinished: boolean; notify_next_day: boolean;
+  dsa_first_lock?: boolean; dsa_current_task_num?: number;
 };
 
 export type ProtectionPayload = {

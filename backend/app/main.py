@@ -512,6 +512,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.rollback()
             raise
 
+    @app.post("/today/campaigns/{assignment_id}/focus-pause")
+    def pause_focus(assignment_id: uuid.UUID,
+                    user: models.User = Depends(current_user),
+                    db: Session = Depends(get_db),
+                    _: None = Depends(require_mutation_header)) -> dict:
+        try:
+            result = services.pause_assignment_focus(db, user, assignment_id)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
+        except HTTPException:
+            db.rollback()
+            raise
+
+    @app.post("/today/campaigns/{assignment_id}/focus-resume")
+    def resume_focus(assignment_id: uuid.UUID,
+                     user: models.User = Depends(current_user),
+                     db: Session = Depends(get_db),
+                     _: None = Depends(require_mutation_header)) -> dict:
+        try:
+            result = services.resume_assignment_focus(db, user, assignment_id)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
+        except HTTPException:
+            db.rollback()
+            raise
+
     @app.post("/today/campaigns/{assignment_id}/validation-attempts")
     def submit_attempt(assignment_id: uuid.UUID, body: AttemptIn,
                        user: models.User = Depends(current_user),
@@ -520,9 +552,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                        idempotency_key: str | None = Header(default=None)) -> JSONResponse:
         try:
             def fn():  # noqa: E306
-                return 201, services.submit_attempt(db, user, assignment_id, body.answers)
+                return 201, services.submit_attempt(db, user, assignment_id, body.answers,
+                                                   effort_override_minutes=body.effort_override_minutes)
             resp = idempotent(db, user, "today.attempt", idempotency_key,
-                              {"assignment_id": str(assignment_id), "answers": body.answers}, fn)
+                              {"assignment_id": str(assignment_id), "answers": body.answers,
+                               "effort_override_minutes": body.effort_override_minutes}, fn)
             db.commit()
             return resp
         except services.ApiError as exc:

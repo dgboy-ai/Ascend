@@ -7,7 +7,7 @@
  * reset (delete all progress, return to onboarding — e.g. to begin on 23 Dec).
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SubPage from "@/components/SubPage";
@@ -67,6 +67,9 @@ export default function SettingsPage() {
   const [detail, setDetail] = useState("");
   const [renewReason, setRenewReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [protectionError, setProtectionError] = useState<string | null>(null);
+  const [protectionNotice, setProtectionNotice] = useState<string | null>(null);
+  const protectionErrorRef = useRef<HTMLParagraphElement>(null);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
@@ -124,6 +127,33 @@ export default function SettingsPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearProtectionFeedback() {
+    setProtectionError(null);
+    setProtectionNotice(null);
+  }
+
+  async function runProtection(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setProtectionError(null);
+    setProtectionNotice(null);
+    try {
+      await action();
+      clearUnsaved("settings-protection");
+      setProtectionNotice(success);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      else {
+        setProtectionError(err instanceof Error ? err.message : "Something went wrong.");
+        requestAnimationFrame(() =>
+          protectionErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -298,12 +328,13 @@ export default function SettingsPage() {
               ["notify_unstarted", "Unstarted-mission reminder", "Once a day if today’s mission hasn’t started."],
               ["notify_unfinished", "Unfinished-mission reminder", "Once a day if a started mission is still open."],
               ["notify_next_day", "Next-day reminder", "A heads-up before the next operational day."],
+              ["dsa_first_lock", "DSA First lock", "Lock AI Engineering, Communication & Career & Ship on Today until DSA Mastery is validated."],
             ] as const
           ).map(([key, label, hint]) => (
             <label key={key} className="flex items-center gap-3 rounded-[14px] border-2 border-slate-100 bg-slate-50/70 px-3.5 py-3">
               <input
                 type="checkbox"
-                checked={settings[key]}
+                checked={Boolean(settings[key])}
                 onChange={(e) => void saveSettings({ [key]: e.target.checked } as Partial<UserSettingsPayload>)}
                 className="h-5 w-5 accent-[#2456e6]"
               />
@@ -331,17 +362,23 @@ export default function SettingsPage() {
             </p>
             <label className="mt-4 block">
               <span className={labelCls}>Renewal reason (required, short)</span>
-              <input className={inputCls} value={renewReason} onChange={(e) => setRenewReason(e.target.value)} placeholder="e.g. exams continue tomorrow" />
+              <input className={inputCls} value={renewReason} onChange={(e) => { setRenewReason(e.target.value); clearProtectionFeedback(); }} placeholder="e.g. exams continue tomorrow" />
             </label>
+            {protectionError ? (
+              <p ref={protectionErrorRef} role="alert" className="mt-3 rounded-[12px] border-2 border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">{protectionError}</p>
+            ) : null}
+            {protectionNotice ? (
+              <p role="status" className="mt-3 rounded-[12px] border-2 border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] font-semibold text-emerald-700">{protectionNotice}</p>
+            ) : null}
             <div className="mt-2.5 flex gap-2">
-              <select className="h-[50px] rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-3 font-semibold text-[#102243]" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Renewal category">
+              <select className="h-[50px] rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-3 font-semibold text-[#102243]" value={category} onChange={(e) => { setCategory(e.target.value); clearProtectionFeedback(); }} aria-label="Renewal category">
                 {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
               <button
                 type="button"
                 disabled={busy || !renewReason.trim()}
                 className={`${primaryBtn} flex-1`}
-                onClick={() => void run(async () => { await renewProtection(category, renewReason.trim()); setRenewReason(""); }, "Protection renewed for the next day.")}
+                onClick={() => void runProtection(async () => { await renewProtection(category, renewReason.trim()); setRenewReason(""); }, "Protection renewed for the next day.")}
               >
                 Renew
               </button>
@@ -350,7 +387,7 @@ export default function SettingsPage() {
               type="button"
               disabled={busy}
               className={`${ghostBtn} mt-2.5 w-full`}
-              onClick={() => void run(() => deactivateProtection(), "Protection deactivated. Today stays protected on record.")}
+              onClick={() => void runProtection(() => deactivateProtection(), "Protection deactivated. Today stays protected on record.")}
             >
               Deactivate now
             </button>
@@ -362,19 +399,25 @@ export default function SettingsPage() {
             </p>
             <label className="mt-3 block">
               <span className={labelCls}>Reason</span>
-              <select className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
+              <select className={inputCls} value={category} onChange={(e) => { setCategory(e.target.value); clearProtectionFeedback(); }}>
                 {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </label>
             <label className="mt-3 block">
               <span className={labelCls}>Detail (optional)</span>
-              <input className={inputCls} value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="e.g. Semester exams" />
+              <input className={inputCls} value={detail} onChange={(e) => { setDetail(e.target.value); clearProtectionFeedback(); }} placeholder="e.g. Semester exams" />
             </label>
+            {protectionError ? (
+              <p ref={protectionErrorRef} role="alert" className="mt-3 rounded-[12px] border-2 border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-red-700">{protectionError}</p>
+            ) : null}
+            {protectionNotice ? (
+              <p role="status" className="mt-3 rounded-[12px] border-2 border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] font-semibold text-emerald-700">{protectionNotice}</p>
+            ) : null}
             <button
               type="button"
               disabled={busy}
               className={`${primaryBtn} mt-3`}
-              onClick={() => void run(async () => { await activateProtection(category, detail.trim() || undefined); setDetail(""); }, "Today is protected.")}
+              onClick={() => void runProtection(async () => { await activateProtection(category, detail.trim() || undefined); setDetail(""); }, "Today is protected.")}
             >
               Activate protection for today
             </button>

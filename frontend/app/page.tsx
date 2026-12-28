@@ -27,6 +27,10 @@ import {
   getPendingReconciliation,
   reconcileMission,
   startFocus,
+  pauseFocus,
+  resumeFocus,
+  getUserSettings,
+  patchUserSettings,
   startToday,
   submitAttempt,
   type BacklogItemPayload,
@@ -54,11 +58,26 @@ type CommitmentDef = {
   questions: string[];
   // Per-task effort tracking (from the API assignment payload).
   apiId?: string;
+  campaignSlug?: string;
   plannedMinutes?: number | null;
   focusStartedAt?: string | null;
+  focusPausedAt?: string | null;
+  focusAccumulatedSeconds?: number;
   effortMinutes?: number | null;
   effortSource?: string | null;
 };
+
+/** DSA is identified by its backend slug ("dsa"); the static fallback uses id "dsa". */
+function isDsaCommitment(c: CommitmentDef): boolean {
+  return c.campaignSlug === "dsa" || c.id === "dsa";
+}
+
+function isDsaLockedError(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "dsa_first_locked";
+}
+
+const DSA_LOCKED_MESSAGE =
+  "Locked — finish DSA Mastery first. Other tasks unlock once DSA is validated.";
 
 const COMMITMENTS: CommitmentDef[] = [
   {
@@ -257,12 +276,15 @@ export default function TodayPage() {
   const [deferReason, setDeferReason] = useState("");
   const [amendMode, setAmendMode] = useState(false);
   const [amendReason, setAmendReason] = useState("");
+  const [effortOverride, setEffortOverride] = useState("");
   const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [apiAssignmentIds, setApiAssignmentIds] = useState<Record<string, string>>({});
   const [apiAssignments, setApiAssignments] = useState<TodayAssignment[]>([]);
   const [apiCovered, setApiCovered] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [dsaFirstLock, setDsaFirstLock] = useState(false);
+  const [dsaTaskNum, setDsaTaskNum] = useState(1);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
   const [failedRetry, setFailedRetry] = useState<(() => void) | null>(null);
@@ -310,8 +332,11 @@ export default function TodayPage() {
                     : formatElapsed(a.planned_minutes)
                   : base.durationLabel,
               apiId: a.id,
+              campaignSlug: a.campaign_slug,
               plannedMinutes: a.planned_minutes,
               focusStartedAt: a.focus_started_at,
+              focusPausedAt: a.focus_paused_at ?? null,
+              focusAccumulatedSeconds: a.focus_accumulated_seconds ?? 0,
               effortMinutes: a.effort_minutes,
               effortSource: a.effort_source,
             }
@@ -325,8 +350,11 @@ export default function TodayPage() {
                     : formatElapsed(a.planned_minutes)
                   : "",
               apiId: a.id,
+              campaignSlug: a.campaign_slug,
               plannedMinutes: a.planned_minutes,
               focusStartedAt: a.focus_started_at,
+              focusPausedAt: a.focus_paused_at ?? null,
+              focusAccumulatedSeconds: a.focus_accumulated_seconds ?? 0,
               effortMinutes: a.effort_minutes,
               effortSource: a.effort_source,
               tint: "bg-[#e9f1fe]",
@@ -371,15 +399,26 @@ export default function TodayPage() {
         step,
         amendMode,
         amendReason,
+        effortOverride,
       });
     }
-  }, [activeId, answers, step, amendMode, amendReason, result, apiAssignmentIds]);
+  }, [activeId, answers, step, amendMode, amendReason, effortOverride, result, apiAssignmentIds]);
 
   // Finish review + report modal
   const [showFinish, setShowFinish] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [finishExtraWork, setFinishExtraWork] = useState<"yes" | "no" | "not-indicated">("not-indicated");
 
+
+  async function loadDsaSettings() {
+    try {
+      const s = await getUserSettings();
+      setDsaFirstLock(Boolean(s.dsa_first_lock));
+      setDsaTaskNum(s.dsa_current_task_num ?? 1);
+    } catch {
+      // Defaults (lock off, Task 001) keep Today usable if settings fail.
+    }
+  }
 
   async function loadSideData() {
     try {
@@ -389,6 +428,7 @@ export default function TodayPage() {
       ]);
       setPendingRecon(Array.isArray(pend.pending) ? pend.pending : []);
       setBacklogItems(Array.isArray(back.backlog) ? back.backlog : []);
+      await loadDsaSettings();
       setSideLoadError(null);
     } catch (err) {
       setSideLoadError(errorInfo(err, "Reconciliation and backlog could not be loaded.").message);
@@ -413,6 +453,7 @@ export default function TodayPage() {
           step?: number;
           amendMode?: boolean;
           amendReason?: string;
+          effortOverride?: string;
         }>("today-validation");
         if (stash?.assignmentId && stash.commitmentId) {
           const stillOpen = boot.today.assignments.some(
@@ -424,6 +465,7 @@ export default function TodayPage() {
             setStep(typeof stash.step === "number" ? Math.min(2, stash.step) : 0);
             setAmendMode(Boolean(stash.amendMode));
             setAmendReason(stash.amendReason ?? "");
+            setEffortOverride(stash.effortOverride ?? "");
             setRestoredNote(true);
           } else {
             clearUnsaved("today-validation");
@@ -515,8 +557,52 @@ export default function TodayPage() {
       setFailedRetry(null);
       await loadToday();
     } catch (err) {
-      setApiError(errorInfo(err, "Could not start the focus timer.").message);
+      setApiError(
+        isDsaLockedError(err)
+          ? DSA_LOCKED_MESSAGE
+          : errorInfo(err, "Could not start the focus timer.").message
+      );
       setFailedRetry(() => () => void beginFocus(c));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleFocusPause(c: CommitmentDef) {
+    if (!c.apiId || busyRef.current) return;
+    const paused = Boolean(c.focusPausedAt);
+    setBusy(`focuspause:${c.apiId}`);
+    try {
+      if (paused) await resumeFocus(c.apiId);
+      else await pauseFocus(c.apiId);
+      setFailedRetry(null);
+      await loadToday();
+    } catch (err) {
+      setApiError(
+        errorInfo(err, paused ? "Could not resume the focus timer." : "Could not pause the focus timer.").message
+      );
+      setFailedRetry(() => () => void toggleFocusPause(c));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function adjustDsaTask(delta: number) {
+    if (busyRef.current) return;
+    const previous = dsaTaskNum;
+    const next = Math.min(200, Math.max(1, previous + delta));
+    if (next === previous) return;
+    setDsaTaskNum(next);
+    setBusy("dsa-task");
+    try {
+      const saved = await patchUserSettings({ dsa_current_task_num: next });
+      setDsaTaskNum(saved.dsa_current_task_num ?? next);
+      setApiError(null);
+      setFailedRetry(null);
+    } catch (err) {
+      setDsaTaskNum(previous);
+      setApiError(errorInfo(err, "Could not save the DSA task.").message);
+      setFailedRetry(() => () => void adjustDsaTask(delta));
     } finally {
       setBusy(null);
     }
@@ -559,8 +645,11 @@ export default function TodayPage() {
           ...base,
           durationLabel,
           apiId: a.id,
+          campaignSlug: a.campaign_slug,
           plannedMinutes: a.planned_minutes,
           focusStartedAt: a.focus_started_at,
+          focusPausedAt: a.focus_paused_at ?? null,
+          focusAccumulatedSeconds: a.focus_accumulated_seconds ?? 0,
           effortMinutes: a.effort_minutes,
           effortSource: a.effort_source,
         };
@@ -570,8 +659,11 @@ export default function TodayPage() {
         title: a.campaign_title,
         durationLabel,
         apiId: a.id,
+        campaignSlug: a.campaign_slug,
         plannedMinutes: a.planned_minutes,
         focusStartedAt: a.focus_started_at,
+        focusPausedAt: a.focus_paused_at ?? null,
+        focusAccumulatedSeconds: a.focus_accumulated_seconds ?? 0,
         effortMinutes: a.effort_minutes,
         effortSource: a.effort_source,
         tint: "bg-[#e9f1fe]",
@@ -602,6 +694,11 @@ export default function TodayPage() {
     : null;
 
   const protectedToday = apiCovered;
+
+  // Hard DSA-first mirror of the backend gate (backend 409 is authoritative):
+  // locked while any DSA-slug commitment today is unvalidated.
+  const dsaPending = commitments.some((c) => isDsaCommitment(c) && !validated[c.id]);
+  const dsaLocked = dsaFirstLock && dsaPending && !isFinished;
 
   const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
   const incompleteText =
@@ -637,6 +734,7 @@ export default function TodayPage() {
       setStep(0);
       setAnswers([]);
       setResult(null);
+      setEffortOverride("");
     }
     modalLayerRef.current = null;
   }
@@ -676,6 +774,7 @@ export default function TodayPage() {
     if (!startedAt || finishedAt || validated[id]) return;
     setAmendMode(false);
     setAmendReason("");
+    setEffortOverride("");
     setActiveId(id);
     setStep(0);
     setAnswers([]);
@@ -686,6 +785,7 @@ export default function TodayPage() {
     if (!startedAt || finishedAt || !validated[id]) return;
     setAmendMode(true);
     setAmendReason("");
+    setEffortOverride("");
     setActiveId(id);
     setStep(0);
     setAnswers([]);
@@ -722,13 +822,27 @@ export default function TodayPage() {
       });
       return;
     }
+    let overrideMinutes: number | undefined;
+    if (!amendMode && effortOverride.trim() !== "") {
+      const parsed = Number(effortOverride);
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 1440) {
+        setModalError({
+          status: 0,
+          kind: "validation",
+          message:
+            "Actual study time must be whole minutes between 0 and 1440 — or leave it blank to use the timer.",
+        });
+        return;
+      }
+      overrideMinutes = parsed;
+    }
     pendingSubmitRef.current = next;
     setSubmittingValidation(true);
     setModalError(null);
     try {
       const res = amendMode
         ? await amendAttempt(assignmentId, next, amendReason.trim())
-        : await submitAttempt(assignmentId, next);
+        : await submitAttempt(assignmentId, next, overrideMinutes);
       pendingSubmitRef.current = null;
       clearUnsaved("today-validation");
       setApiError(null);
@@ -754,7 +868,11 @@ export default function TodayPage() {
         router.replace("/login");
         return;
       }
-      setModalError(errorInfo(err, "Validation could not be saved."));
+      setModalError(
+        isDsaLockedError(err)
+          ? { status: 409, kind: "domain", message: DSA_LOCKED_MESSAGE }
+          : errorInfo(err, "Validation could not be saved.")
+      );
     } finally {
       setSubmittingValidation(false);
     }
@@ -762,6 +880,7 @@ export default function TodayPage() {
   function closeValidation() {
     setAmendMode(false);
     setAmendReason("");
+    setEffortOverride("");
     setModalError(null);
     clearUnsaved("today-validation");
     requestCloseTop();
@@ -1045,14 +1164,29 @@ export default function TodayPage() {
           {/* Commitments */}
           <section className="mt-8">
             <h2 className="font-display text-[19px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Daily commitments</h2>
+            {dsaLocked ? (
+              <div className="mt-3 flex items-start gap-2.5 rounded-[14px] border-2 border-[#c7dbff] bg-[#eef3ff] px-3.5 py-3">
+                <span aria-hidden className="mt-0.5 shrink-0">🔒</span>
+                <p className="text-[12.5px] font-semibold leading-relaxed text-[#2456a6]">
+                  <span className="font-extrabold text-[#102243]">DSA first is ON.</span>{" "}
+                  Finish DSA Mastery to unlock AI, Communication &amp; Career. Start with a
+                  25-minute sprint on Task {String(dsaTaskNum).padStart(3, "0")}.
+                </p>
+              </div>
+            ) : null}
             <div className="mt-4 space-y-4">
               {commitments.map((c) => {
                 const done = Boolean(validated[c.id]);
                 const failed = Boolean(failedIds[c.id]) && !done;
                 const focusMins =
                   c.focusStartedAt && nowTick
-                    ? Math.max(0, Math.floor((nowTick.getTime() - Date.parse(c.focusStartedAt)) / 60000))
+                    ? Math.floor((c.focusAccumulatedSeconds ?? 0) / 60000) +
+                      (c.focusPausedAt
+                        ? 0
+                        : Math.max(0, Math.floor((nowTick.getTime() - Date.parse(c.focusStartedAt)) / 60000)))
                     : null;
+                const isDsa = isDsaCommitment(c);
+                const locked = dsaLocked && !isDsa;
                 const underEffort =
                   done &&
                   c.effortMinutes != null &&
@@ -1061,7 +1195,7 @@ export default function TodayPage() {
                 return (
                   <article
                     key={c.id}
-                    className="flex items-center gap-4 rounded-[18px] border-2 border-slate-200 bg-white px-5 py-5 shadow-[0_6px_18px_rgba(15,23,42,0.07)]"
+                    className={`flex items-center gap-4 rounded-[18px] border-2 border-slate-200 bg-white px-5 py-5 shadow-[0_6px_18px_rgba(15,23,42,0.07)]${locked ? " opacity-60 saturate-50" : ""}`}
                   >
                     <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[12px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
                       {(ICONS[c.id] ?? ICONS.dsa)()}
@@ -1076,6 +1210,44 @@ export default function TodayPage() {
                           Compulsory
                         </span>
                       ) : null}
+                      {locked ? (
+                        <span className="mt-1.5 inline-block rounded-md border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-[12px] font-bold text-slate-600">
+                          🔒 Locked · DSA first
+                        </span>
+                      ) : null}
+                      {isDsa && !done ? (
+                        <p className="mt-1.5 text-[12px] font-extrabold text-[#2456e6]">
+                          {focusMins != null && focusMins >= 25
+                            ? "✓ 25m sprint done — keep going"
+                            : "🎯 First: 25m sprint"}
+                        </p>
+                      ) : null}
+                      {isDsa ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[12px] font-bold text-slate-600">
+                            Now: Vol.{dsaTaskNum <= 100 ? 1 : 2} · Task{" "}
+                            {String(dsaTaskNum).padStart(3, "0")}
+                            {dsaTaskNum >= 200 ? " · roadmap complete" : ""}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Previous DSA task"
+                            disabled={busyAction !== null || dsaTaskNum <= 1}
+                            onClick={() => void adjustDsaTask(-1)}
+                            className="grid h-8 w-8 place-items-center rounded-full border-2 border-slate-300 bg-white font-display text-[14px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
+                          >
+                            −
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null || dsaTaskNum >= 200}
+                            onClick={() => void adjustDsaTask(1)}
+                            className="inline-flex h-8 items-center rounded-full border-2 border-slate-300 bg-white px-2.5 font-display text-[11.5px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
+                          >
+                            + Next
+                          </button>
+                        </div>
+                      ) : null}
                       {failed ? (
                         <p className="mt-1 text-[12px] font-medium text-amber-600">
                           Not validated · tap to retry
@@ -1083,8 +1255,24 @@ export default function TodayPage() {
                       ) : null}
                       {startedAt && !isFinished && !done ? (
                         c.focusStartedAt ? (
-                          <p className="mt-1 text-[12px] font-bold text-[#2456e6]">
-                            Focus {focusMins != null ? formatElapsed(focusMins) : "0m"} · tap ✓ when done
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <p className="text-[12px] font-bold text-[#2456e6]">
+                              {c.focusPausedAt
+                                ? `Paused · ${formatElapsed(focusMins ?? 0)}`
+                                : `Focus ${focusMins != null ? formatElapsed(focusMins) : "0m"} · tap ✓ when done`}
+                            </p>
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => void toggleFocusPause(c)}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#c7dbfc] bg-[#e8f0fe] px-3 font-display text-[11.5px] font-extrabold text-[#2456e6] transition active:scale-95 disabled:opacity-50"
+                            >
+                              {c.focusPausedAt ? "▶ Resume" : "⏸ Pause"}
+                            </button>
+                          </div>
+                        ) : locked ? (
+                          <p className="mt-1.5 text-[12px] font-bold text-slate-500">
+                            🔒 Finish DSA first to unlock
                           </p>
                         ) : (
                           <button
@@ -1113,13 +1301,13 @@ export default function TodayPage() {
                         role="checkbox"
                         aria-checked={done}
                         aria-label={done ? `${c.title} validated` : `Validate ${c.title}`}
-                        disabled={isFinished || done}
+                        disabled={isFinished || done || locked}
                         onClick={() => openValidation(c.id)}
                         className={
                           done
                             ? "grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#22a06b] text-white shadow-[0_2px_8px_rgba(34,160,107,0.45)]"
                             : "h-7 w-7 shrink-0 rounded-lg border-[2.5px] border-slate-300 bg-white " +
-                              (!isFinished ? "cursor-pointer border-slate-400 active:border-[#2456e6]" : "cursor-not-allowed opacity-70")
+                              (!isFinished && !locked ? "cursor-pointer border-slate-400 active:border-[#2456e6]" : "cursor-not-allowed opacity-70")
                         }
                       >
                         {done ? <CheckIcon className="h-4 w-4" /> : null}
@@ -1152,10 +1340,12 @@ export default function TodayPage() {
 
             {pendingRecon.length > 0 ? (
               <section aria-label="Reconciliation needed" className="mt-5 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
-                <h3 className="font-display text-[16px] font-extrabold text-amber-900">Reconciliation needed</h3>
+                <h3 className="font-display text-[16px] font-extrabold text-amber-900">
+                  Yesterday wasn’t finished — what happened?
+                </h3>
                 <p className="mt-1 text-[12.5px] font-medium leading-relaxed text-amber-800">
-                  A past day is unresolved, so the next Start stays blocked. Classify each
-                  incomplete commitment honestly — no responses are invented for you.
+                  A past day is still open, so Start stays blocked until you say what
+                  actually happened for each task below. Nothing is invented for you.
                 </p>
                 {pendingRecon.map((m) => (
                   <div key={m.mission_id} className="mt-3 rounded-[14px] border border-amber-200 bg-white px-3.5 py-3">
@@ -1167,11 +1357,11 @@ export default function TodayPage() {
                           value={reconChoices[a.id] ?? "missed"}
                           onChange={(e) => setReconChoices((prev) => ({ ...prev, [a.id]: e.target.value }))}
                           className="h-[40px] shrink-0 rounded-[10px] border-2 border-slate-300 bg-white px-2 text-[12.5px] font-bold text-[#102243]"
-                          aria-label={`Disposition for ${a.campaign_title}`}
+                          aria-label={`What happened for ${a.campaign_title}`}
                         >
-                          <option value="missed">Missed (avoidable)</option>
-                          <option value="unrecorded">Unrecorded</option>
-                          <option value="excused">Legitimately excused</option>
+                          <option value="missed">I skipped it</option>
+                          <option value="unrecorded">I did it — didn’t log it</option>
+                          <option value="excused">Life / emergency</option>
                         </select>
                       </label>
                     ))}
@@ -1181,7 +1371,7 @@ export default function TodayPage() {
                       onClick={() => void reconcileOne(m)}
                       className="mt-3 min-h-[44px] w-full rounded-[12px] bg-amber-500 font-display text-[13.5px] font-extrabold text-white active:scale-[0.99] disabled:opacity-60"
                     >
-                      {busyAction === "reconcile" ? "Reconciling…" : `Reconcile ${m.operational_date}`}
+                      {busyAction === "reconcile" ? "Reconciling…" : "Confirm & unblock Start"}
                     </button>
                   </div>
                 ))}
@@ -1192,7 +1382,16 @@ export default function TodayPage() {
               <section aria-label="Recovery deferral" className="mt-5 rounded-[18px] border-2 border-[#d7c6ff] bg-[#f5f0ff] px-4 py-3.5">
                 <p className="text-[13px] font-semibold leading-relaxed text-slate-600">
                   <span className="font-display font-extrabold text-[#102243]">Recovery pending:</span> {backlogItems[0].campaign_title}
-                  {" "}will attach to today’s mission at Start (oldest first, one per day).
+                  {" "}attaches to today’s mission at Start — only the oldest attaches each day.{" "}
+                  {backlogItems.length > 1 ? (
+                    <>
+                      {backlogItems.length} in queue · next:{" "}
+                      {backlogItems.slice(1, 3).map((b) => b.campaign_title).join(", ")}
+                      {backlogItems.length > 3 ? "…" : ""}
+                    </>
+                  ) : (
+                    "1 in queue."
+                  )}
                 </p>
                 {showDefer ? (
                   <div className="mt-2.5 flex gap-2">
@@ -1317,6 +1516,24 @@ export default function TodayPage() {
                     onChange={(e) => setAmendReason(e.target.value)}
                     placeholder="e.g. marked Yes in error"
                   />
+                </label>
+              ) : null}
+
+              {!amendMode && !result ? (
+                <label className="mt-4 block">
+                  <span className="block font-display text-[11px] font-extrabold uppercase tracking-[0.09em] text-slate-400">
+                    Actual study time (optional)
+                  </span>
+                  <input
+                    className="mt-2 h-[48px] w-full rounded-[12px] border-2 border-slate-300 bg-[#f8fafc] px-3.5 text-[14px] font-semibold text-[#102243] outline-none focus:border-[#2456e6] focus:bg-white"
+                    value={effortOverride}
+                    onChange={(e) => setEffortOverride(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="Minutes — leave blank to use the timer"
+                  />
+                  <span className="mt-1 block text-[11.5px] font-medium leading-relaxed text-slate-500">
+                    Took a break without pausing? Enter the minutes you really studied.
+                  </span>
                 </label>
               ) : null}
 

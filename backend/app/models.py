@@ -123,6 +123,8 @@ class UserSettings(Base):
     notify_next_day: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     onboarding_step: Mapped[str] = mapped_column(String(32), default="welcome", nullable=False)
+    dsa_first_lock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    dsa_current_task_num: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
 
 class CurriculumVersion(Base):
@@ -253,6 +255,9 @@ class MissionAssignment(Base):
     # "sequential" (mission start / previous validation -> this validation).
     focus_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
+    focus_paused_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    focus_accumulated_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     effort_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     effort_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
 

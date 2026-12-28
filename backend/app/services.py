@@ -15,6 +15,8 @@ from .security import verify_password
 
 IST = ZoneInfo("Asia/Kolkata")
 
+DSA_SLUG = "dsa"  # canonical campaign slug (title is "DSA Mastery")
+
 
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str):
@@ -1048,6 +1050,8 @@ def assignment_payload(db: Session, a: models.MissionAssignment,
         "failed_attempts": failed,
         "backlog_item_id": str(a.backlog_item_id) if a.backlog_item_id else None,
         "focus_started_at": a.focus_started_at.isoformat() if a.focus_started_at else None,
+        "focus_paused_at": a.focus_paused_at.isoformat() if a.focus_paused_at else None,
+        "focus_accumulated_seconds": a.focus_accumulated_seconds,
         "effort_minutes": a.effort_minutes,
         "effort_source": a.effort_source,
     }
@@ -1118,13 +1122,26 @@ def _validated_at_map(db: Session, assigns) -> dict:
 
 
 def _record_effort(db: Session, mission: models.Mission,
-                   a: models.MissionAssignment, completed_at: datetime) -> None:
+                   a: models.MissionAssignment, completed_at: datetime,
+                   effort_override_minutes: int | None = None) -> None:
     """Record per-task effort at validation (owner decision 2026-12-24).
-    A focus tap wins; otherwise sequential attribution: previous validated
-    task (or mission start) -> this validation. Visibility only: effort
-    never changes mission outcome."""
+    Priority: explicit actual-effort override (manual) > focus timer
+    (accumulated paused segments + current running segment) > sequential
+    attribution (previous validated task or mission start -> validation).
+    Visibility only: effort never changes mission outcome. A focus-sourced
+    recording freezes the timer (segment folded into accumulated, start
+    cleared) so a later amendment cannot re-count time since validation."""
+    focus_total_sec: int | None = None
     if a.focus_started_at is not None:
-        start, source = a.focus_started_at, "focus"
+        focus_total_sec = a.focus_accumulated_seconds or 0
+        if a.focus_paused_at is None:
+            focus_total_sec += max(0, int((_aware_utc(completed_at) - _aware_utc(a.focus_started_at)).total_seconds()))
+    if effort_override_minutes is not None:
+        a.effort_minutes = effort_override_minutes
+        a.effort_source = "manual"
+    elif focus_total_sec is not None:
+        a.effort_minutes = focus_total_sec // 60
+        a.effort_source = "focus"
     else:
         prev = db.scalar(
             select(func.max(models.ValidationAttempt.submitted_at))
@@ -1136,9 +1153,12 @@ def _record_effort(db: Session, mission: models.Mission,
                    models.ValidationAttempt.submitted_at <= completed_at))
         candidates = [t for t in (mission.started_at, prev) if t is not None]
         start = max(candidates, key=_aware_utc) if candidates else completed_at
-        source = "sequential"
-    a.effort_minutes = elapsed_minutes(start, completed_at)
-    a.effort_source = source
+        a.effort_minutes = elapsed_minutes(start, completed_at)
+        a.effort_source = "sequential"
+    if focus_total_sec is not None:
+        a.focus_accumulated_seconds = focus_total_sec
+        a.focus_started_at = None
+        a.focus_paused_at = None
 
 
 def _effort_status(a: models.MissionAssignment, done: bool) -> str:
@@ -1175,8 +1195,28 @@ def start_mission(db: Session, user: models.User) -> dict:
     return today_payload(db, mission, od, season, is_protected(db, user.id, day))
 
 
+def _check_dsa_first_lock(db: Session, mission_id, campaign_slug: str,
+                          user_settings: models.UserSettings) -> None:
+    """Hard DSA-first gate: while the lock is on and any DSA assignment in
+    today's mission is unvalidated, no other task can start focus or be
+    validated/amended. If today has no DSA assignment the lock is inert."""
+    if not user_settings.dsa_first_lock or campaign_slug == DSA_SLUG:
+        return
+    dsa_pending = db.scalar(
+        select(models.MissionAssignment.id).where(
+            models.MissionAssignment.mission_id == mission_id,
+            models.MissionAssignment.campaign_slug == DSA_SLUG,
+            models.MissionAssignment.validation_state != "validated",
+        )
+    )
+    if dsa_pending is not None:
+        raise ApiError(409, "dsa_first_locked",
+                       "Complete DSA Mastery first before other tasks unlock.")
+
+
 def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
-                   answers: list[bool]) -> dict:
+                   answers: list[bool],
+                   effort_override_minutes: int | None = None) -> dict:
     mission, od, season, day = ensure_today(db, user)
     mission = db.scalar(lock(select(models.Mission).where(
         models.Mission.id == mission.id), db))
@@ -1195,6 +1235,8 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state == "validated":
         raise ApiError(409, "already_validated", "Assignment already validated")
+    user_settings = get_settings_row(db, user.id)
+    _check_dsa_first_lock(db, mission.id, a.campaign_slug, user_settings)
     pass_count = sum(1 for x in answers if x)
     passed = pass_count >= 2
     max_num = db.scalar(select(func.max(models.ValidationAttempt.attempt_number)).where(
@@ -1213,7 +1255,8 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
     if passed:
         a.current_validated_attempt_id = attempt.id
         a.validation_state = "validated"
-        _record_effort(db, mission, a, attempt.submitted_at)
+        _record_effort(db, mission, a, attempt.submitted_at,
+                       effort_override_minutes=effort_override_minutes)
         db.flush()
     total, failed, _, _ = _attempt_stats_map(db, [a]).get(a.id, (0, 0, 0, 0))
     return {
@@ -1250,13 +1293,71 @@ def start_focus(db: Session, user: models.User, assignment_id: uuid.UUID) -> dic
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state == "validated":
         raise ApiError(409, "already_validated", "Assignment already validated")
+    user_settings = get_settings_row(db, user.id)
+    _check_dsa_first_lock(db, mission.id, a.campaign_slug, user_settings)
     already_started = a.focus_started_at is not None
     if not already_started:
         a.focus_started_at = now_utc()
+        a.focus_paused_at = None
+        a.focus_accumulated_seconds = 0
         db.flush()
     return {"assignment_id": str(a.id),
             "focus_started_at": a.focus_started_at.isoformat(),
+            "focus_paused_at": a.focus_paused_at.isoformat() if a.focus_paused_at else None,
+            "focus_accumulated_seconds": a.focus_accumulated_seconds,
             "already_started": already_started}
+
+
+def pause_assignment_focus(db: Session, user: models.User, assignment_id: uuid.UUID) -> dict:
+    mission, od, _, _ = ensure_today(db, user)
+    if od.operational_date != today_ist():
+        raise ApiError(409, "stale_day", "Mission date is no longer today (IST)")
+    if mission.state != "in_progress":
+        raise ApiError(409, "not_started", "Mission must be in progress")
+    a = db.scalar(lock(select(models.MissionAssignment).where(
+        models.MissionAssignment.id == assignment_id,
+        models.MissionAssignment.mission_id == mission.id), db))
+    if a is None:
+        raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
+    if a.validation_state == "validated":
+        raise ApiError(409, "already_validated", "Assignment already validated")
+    if a.focus_started_at is None:
+        raise ApiError(409, "focus_not_started", "Focus timer has not been started")
+    if a.focus_paused_at is None:
+        now = now_utc()
+        elapsed = max(0, int((_aware_utc(now) - _aware_utc(a.focus_started_at)).total_seconds()))
+        a.focus_accumulated_seconds = (a.focus_accumulated_seconds or 0) + elapsed
+        a.focus_paused_at = now
+        db.flush()
+    return {"assignment_id": str(a.id),
+            "focus_started_at": a.focus_started_at.isoformat(),
+            "focus_paused_at": a.focus_paused_at.isoformat(),
+            "focus_accumulated_seconds": a.focus_accumulated_seconds}
+
+
+def resume_assignment_focus(db: Session, user: models.User, assignment_id: uuid.UUID) -> dict:
+    mission, od, _, _ = ensure_today(db, user)
+    if od.operational_date != today_ist():
+        raise ApiError(409, "stale_day", "Mission date is no longer today (IST)")
+    if mission.state != "in_progress":
+        raise ApiError(409, "not_started", "Mission must be in progress")
+    a = db.scalar(lock(select(models.MissionAssignment).where(
+        models.MissionAssignment.id == assignment_id,
+        models.MissionAssignment.mission_id == mission.id), db))
+    if a is None:
+        raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
+    if a.validation_state == "validated":
+        raise ApiError(409, "already_validated", "Assignment already validated")
+    if a.focus_started_at is None:
+        raise ApiError(409, "focus_not_started", "Focus timer has not been started")
+    if a.focus_paused_at is not None:
+        a.focus_started_at = now_utc()
+        a.focus_paused_at = None
+        db.flush()
+    return {"assignment_id": str(a.id),
+            "focus_started_at": a.focus_started_at.isoformat(),
+            "focus_paused_at": None,
+            "focus_accumulated_seconds": a.focus_accumulated_seconds}
 
 
 # Streak-safe tracked-only campaigns (owner decision 2026-12-24): their
@@ -1414,6 +1515,7 @@ def amend_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state != "validated":
         raise ApiError(409, "not_validated", "Amendments apply only to validated assignments")
+    _check_dsa_first_lock(db, mission.id, a.campaign_slug, get_settings_row(db, user.id))
     pass_count = sum(1 for x in answers if x)
     passed = pass_count >= 2
     max_num = db.scalar(select(func.max(models.ValidationAttempt.attempt_number)).where(
@@ -1427,12 +1529,18 @@ def amend_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
     if passed:
         a.current_validated_attempt_id = attempt.id
         a.validation_state = "validated"
-        _record_effort(db, mission, a, attempt.submitted_at)
+        # Keep the effort recorded at first validation; only fill it in for
+        # legacy rows validated before effort tracking existed.
+        if a.effort_minutes is None:
+            _record_effort(db, mission, a, attempt.submitted_at)
     else:
         a.current_validated_attempt_id = None
         a.validation_state = "pending"
         a.effort_minutes = None
         a.effort_source = None
+        a.focus_started_at = None
+        a.focus_paused_at = None
+        a.focus_accumulated_seconds = 0
     db.flush()
     return {"assignment_id": str(a.id), "attempt_number": attempt.attempt_number,
             "pass_count": pass_count, "passed": passed,
@@ -1655,6 +1763,7 @@ PROFILE_FIELDS = {
 SETTINGS_FIELDS = {
     "timezone_name", "quiet_start", "quiet_end",
     "notify_unstarted", "notify_unfinished", "notify_next_day",
+    "dsa_first_lock", "dsa_current_task_num",
 }
 
 
@@ -1717,6 +1826,8 @@ def settings_payload(row: models.UserSettings) -> dict:
         "notify_unstarted": row.notify_unstarted,
         "notify_unfinished": row.notify_unfinished,
         "notify_next_day": row.notify_next_day,
+        "dsa_first_lock": row.dsa_first_lock,
+        "dsa_current_task_num": row.dsa_current_task_num,
     }
 
 
