@@ -22,6 +22,7 @@ const BACKEND_TO_ROADMAP: Record<string, string> = {
   "ai-engineering": "ai",
   "communication-leadership": "communication",
   communication: "communication",
+  "core-cs-aptitude": "corecs",
 };
 
 const FOCUS: Record<string, string[]> = {
@@ -29,6 +30,7 @@ const FOCUS: Record<string, string[]> = {
   "ai-engineering": ["L1 LLM 101", "Build every level", "HeroRAG learning"],
   "communication-leadership": ["Speak aloud daily", "Review mistakes", "Repeat with improvement"],
   communication: ["Speak aloud daily", "Review mistakes", "Repeat with improvement"],
+  "core-cs-aptitude": ["Timed sets daily", "Review mistakes", "Redo wrong questions"],
 };
 
 function minutesLabel(minutes: number | null): string {

@@ -416,9 +416,10 @@ def season_payload(db: Session, season: models.Season | None) -> dict | None:
 PLANNED_SEASON_PRESETS: list[dict] = [
     dict(
         number=2, name="Season 02: Builder",
-        objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking practice compulsory.",
+        objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking and aptitude practice compulsory.",
         campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "primary", 120, False),
                    ("communication-leadership", "continuous", 30, True),
+                   ("core-cs-aptitude", "continuous", 30, True),
                    ("career-ship", "continuous", 45, False)],
     ),
     dict(
@@ -449,7 +450,7 @@ PLANNED_SEASON_PRESETS: list[dict] = [
         number=6, name="Season 06: Proof",
         objectives="Proof of work: deepen the three inventory projects with AI-assisted development discipline.",
         campaigns=[("project-inventory", "primary", 120, False), ("ai-assisted-development", "primary", 120, False),
-                   ("core-cs-aptitude", "continuous", 60, False),
+                   ("core-cs-aptitude", "continuous", 30, True),
                    ("communication-leadership", "continuous", 30, True),
                    ("career-ship", "continuous", 45, False)],
     ),
@@ -2187,7 +2188,7 @@ def _close_mission_for_reconciliation(db: Session, mission: models.Mission,
 
 # ---------------------------------------------------------------- recovery
 
-_TIE_ORDER = {"dsa": 0, "ai-engineering": 1, "communication-leadership": 2, "communication": 2}
+_TIE_ORDER = {"dsa": 0, "ai-engineering": 1, "core-cs-aptitude": 2, "communication-leadership": 3, "communication": 3}
 
 
 def oldest_outstanding_backlog(db: Session, user_id: uuid.UUID) -> models.BacklogItem | None:

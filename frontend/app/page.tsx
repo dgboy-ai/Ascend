@@ -118,6 +118,20 @@ const COMMITMENTS: CommitmentDef[] = [
       "Did you repeat the practice with improvement?",
     ],
   },
+  {
+    id: "aptitude",
+    title: "Aptitude",
+    subtitle: "Timed set",
+    compulsory: true,
+    durationLabel: "30m",
+    tint: "bg-[#fff4e0]",
+    iconColor: "text-[#b7791f]",
+    questions: [
+      "Did you attempt a timed aptitude set?",
+      "Did you review your mistakes?",
+      "Did you redo the wrong questions?",
+    ],
+  },
 ];
 
 /* Local commitment ids -> backend campaign slugs (and back). */
@@ -125,6 +139,7 @@ const SLUG_BY_COMMITMENT: Record<string, string> = {
   dsa: "dsa",
   ai: "ai-engineering",
   comm: "communication-leadership",
+  aptitude: "core-cs-aptitude",
 };
 const COMMITMENT_BY_SLUG: Record<string, string> = Object.fromEntries(
   Object.entries(SLUG_BY_COMMITMENT).map(([id, slug]) => [slug, id])
@@ -251,6 +266,7 @@ const ICONS: Record<string, () => React.ReactNode> = {
   dsa: () => <CodeIcon />,
   ai: () => <LayersIcon />,
   comm: () => <ChatIcon />,
+  aptitude: () => <ChartIcon />,
   recovery: () => <ChatIcon />,
 };
 
