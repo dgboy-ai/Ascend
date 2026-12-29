@@ -1343,7 +1343,11 @@ export default function TodayPage() {
                 return (
                   <article
                     key={c.id}
-                    className={`flex items-center gap-4 rounded-[18px] border-2 border-slate-200 bg-white px-5 py-5 shadow-[0_6px_18px_rgba(15,23,42,0.07)]${locked ? " opacity-60 saturate-50" : ""}`}
+                    className={`flex items-center gap-4 rounded-[18px] border-2 bg-white px-5 py-5 ${
+                      isDsa && !done
+                        ? "border-rose-400 shadow-[0_6px_22px_rgba(244,63,94,0.22)] ring-2 ring-rose-200/70"
+                        : "border-slate-200 shadow-[0_6px_18px_rgba(15,23,42,0.07)]"
+                    }`}
                   >
                     <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[12px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
                       {(ICONS[c.id] ?? ICONS.dsa)()}
@@ -1353,18 +1357,11 @@ export default function TodayPage() {
                       {displaySubtitle ? (
                         <p className="mt-0.5 text-[12px] font-medium leading-snug text-slate-500">{displaySubtitle}</p>
                       ) : null}
-                      {c.compulsory || locked ? (
+                      {c.compulsory ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {c.compulsory ? (
-                            <span className="inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
-                              Compulsory
-                            </span>
-                          ) : null}
-                          {locked ? (
-                            <span className="inline-block rounded-md border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-[12px] font-bold text-slate-600">
-                              🔒 Locked · DSA first
-                            </span>
-                          ) : null}
+                          <span className="inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
+                            Compulsory
+                          </span>
                         </div>
                       ) : null}
                       {isDsa && !done ? (
@@ -1379,30 +1376,6 @@ export default function TodayPage() {
                             ? "✓ 25m sprint done — keep going"
                             : "🎯 First: 25m sprint"}
                         </span>
-                      ) : null}
-                      {isDsa ? (
-                        <div className="mt-1.5 flex flex-nowrap items-center gap-1.5">
-                          <span className="shrink-0 whitespace-nowrap text-[11.5px] font-bold text-slate-600">
-                            Vol.{dsaTaskNum <= 100 ? 1 : 2} · Task {String(dsaTaskNum).padStart(3, "0")}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label="Previous DSA task"
-                            disabled={busyAction !== null || !dsaStepperUnlocked || dsaTaskNum <= 1}
-                            onClick={() => void adjustDsaTask(-1)}
-                            className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-slate-300 bg-white font-display text-[13px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
-                          >
-                            −
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyAction !== null || !dsaStepperUnlocked || dsaTaskNum >= 200}
-                            onClick={() => void adjustDsaTask(1)}
-                            className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border-2 border-slate-300 bg-white px-2 font-display text-[11px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
-                          >
-                            + Next
-                          </button>
-                        </div>
                       ) : null}
                       {failed ? (
                         <p className="mt-1 text-[12px] font-medium text-amber-600">
@@ -1426,10 +1399,6 @@ export default function TodayPage() {
                               {c.focusPausedAt ? "▶ Resume" : "⏸ Pause"}
                             </button>
                           </div>
-                        ) : locked ? (
-                          <p className="mt-1.5 text-[12px] font-bold text-slate-500">
-                            🔒 Finish DSA first to unlock
-                          </p>
                         ) : (
                           <button
                             type="button"
@@ -1457,13 +1426,13 @@ export default function TodayPage() {
                         role="checkbox"
                         aria-checked={done}
                         aria-label={done ? `${c.title} validated` : `Validate ${c.title}`}
-                        disabled={isFinished || done || locked}
+                        disabled={isFinished || done}
                         onClick={() => openValidation(c.id)}
                         className={
                           done
                             ? "grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#22a06b] text-white shadow-[0_2px_8px_rgba(34,160,107,0.45)]"
                             : "h-7 w-7 shrink-0 rounded-lg border-[2.5px] border-slate-300 bg-white " +
-                              (!isFinished && !locked ? "cursor-pointer border-slate-400 active:border-[#2456e6]" : "cursor-not-allowed opacity-70")
+                              (!isFinished ? "cursor-pointer border-slate-400 active:border-[#2456e6]" : "cursor-not-allowed opacity-70")
                         }
                       >
                         {done ? <CheckIcon className="h-4 w-4" /> : null}
