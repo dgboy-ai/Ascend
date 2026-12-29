@@ -1735,13 +1735,13 @@ export default function TodayPage() {
         {/* Report modal (local stand-in until backend reporting slice) */}
         {showReport && isFinished ? (
           <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#0b1b3a]/45 p-3" role="dialog" aria-modal="true" aria-label="Daily report">
-            <div className="modal-pop w-full max-w-[360px] rounded-[20px] border-2 border-slate-200 bg-white p-4 shadow-2xl">
+            <div className="modal-pop max-h-[92dvh] w-full max-w-[360px] overflow-y-auto rounded-[20px] border-2 border-slate-200 bg-white p-3.5 shadow-2xl">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-extrabold uppercase leading-[1.3] tracking-[0.09em] text-[#2456e6]">
                     Today’s result
                   </p>
-                  <h3 className="mt-0.5 truncate font-display text-[18px] font-extrabold leading-[1.2] text-[#0b1b3a]">
+                  <h3 className="mt-0.5 truncate font-display text-[16px] font-extrabold leading-[1.2] text-[#0b1b3a]">
                     Daily report
                   </h3>
                 </div>
@@ -1750,22 +1750,22 @@ export default function TodayPage() {
                 </button>
               </div>
 
-              <div className={`mt-3 flex items-center justify-between gap-3 rounded-xl border-2 px-3.5 py-3 ${outcome === "Fully fulfilled" ? "border-[#8fd0a8] bg-[#eefaf1]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-[#fdecec]" : "border-[#f2c879] bg-[#fff6e8]"}`}>
+              <div className={`mt-2 flex items-center justify-between gap-3 rounded-xl border-2 px-3 py-2 ${outcome === "Fully fulfilled" ? "border-[#8fd0a8] bg-[#eefaf1]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-[#fdecec]" : "border-[#f2c879] bg-[#fff6e8]"}`}>
                 <div className="min-w-0">
-                  <p className={`font-display text-[17px] font-extrabold leading-[1.25] ${outcome === "Fully fulfilled" ? "text-[#12805c]" : outcome === "Zero validated" ? "text-[#b42318]" : "text-amber-800"}`}>{outcome}</p>
-                  <p className="mt-0.5 text-[12px] font-semibold tabular-nums text-slate-500">{validatedCount}/{assigned} commitments</p>
+                  <p className={`font-display text-[15px] font-extrabold leading-[1.2] ${outcome === "Fully fulfilled" ? "text-[#12805c]" : outcome === "Zero validated" ? "text-[#b42318]" : "text-amber-800"}`}>{outcome}</p>
+                  <p className="text-[11.5px] font-semibold tabular-nums text-slate-500">{validatedCount}/{assigned} commitments</p>
                 </div>
-                <span className={`shrink-0 rounded-full border-2 px-3 py-1 font-display text-[15px] font-extrabold tabular-nums ${outcome === "Fully fulfilled" ? "border-[#9adbb5] bg-white text-[#12805c]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-white text-[#b42318]" : "border-[#f2c879] bg-white text-amber-700"}`}>{percent}</span>
+                <span className={`shrink-0 rounded-full border-2 px-2.5 py-0.5 font-display text-[14px] font-extrabold tabular-nums ${outcome === "Fully fulfilled" ? "border-[#9adbb5] bg-white text-[#12805c]" : outcome === "Zero validated" ? "border-[#f3b8b8] bg-white text-[#b42318]" : "border-[#f2c879] bg-white text-amber-700"}`}>{percent}</span>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2.5">
-                <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-2.5 text-center">
-                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">{formatElapsed(plannedTotalMinutes)}</p>
-                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Planned effort</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="rounded-lg border-2 border-slate-200 bg-slate-50/70 px-2 py-1.5 text-center">
+                  <p className="font-display text-[14px] font-extrabold tabular-nums leading-[1.2] text-[#102243]">{formatElapsed(plannedTotalMinutes)}</p>
+                  <p className="text-[9px] font-bold uppercase leading-[1.2] tracking-[0.07em] text-slate-400">Planned effort</p>
                 </div>
-                <div className="rounded-lg border-2 border-slate-200 bg-[#eef3ff] px-2 py-2.5 text-center">
-                  <p className="font-display text-[15px] font-extrabold tabular-nums leading-[1.2] text-[#102243]"><ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} /></p>
-                  <p className="mt-0.5 text-[9.5px] font-bold uppercase leading-[1.25] tracking-[0.07em] text-slate-400">Time taken</p>
+                <div className="rounded-lg border-2 border-slate-200 bg-[#eef3ff] px-2 py-1.5 text-center">
+                  <p className="font-display text-[14px] font-extrabold tabular-nums leading-[1.2] text-[#102243]"><ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} /></p>
+                  <p className="text-[9px] font-bold uppercase leading-[1.2] tracking-[0.07em] text-slate-400">Time taken</p>
                 </div>
               </div>
 
@@ -1776,32 +1776,32 @@ export default function TodayPage() {
                   exactly after a refresh.
                 </p>
               ) : null}
-              <dl className="mt-3.5 space-y-2 text-[13.5px] text-slate-500">
+              <dl className="mt-2.5 space-y-1 text-[12.5px] text-slate-500">
                 <div className="flex justify-between"><dt>Started</dt><dd className="font-bold tabular-nums text-[#102243]">{startedAt ? istTimeLabel(new Date(startedAt)) : "—"}</dd></div>
                 <div className="flex justify-between"><dt>Finished</dt><dd className="font-bold tabular-nums text-[#102243]">{istTimeLabel(new Date(finishedAt))}</dd></div>
                 <div className="flex justify-between"><dt>Extra work</dt><dd className="font-bold text-[#102243]">{extraWork === "not-indicated" ? "Not indicated" : extraWork === "yes" ? "Yes" : "No"}</dd></div>
               </dl>
 
-              <ul className="mt-3.5 space-y-2 border-t-2 border-slate-100 pt-3.5">
+              <ul className="mt-2.5 space-y-1.5 border-t-2 border-slate-100 pt-2.5">
                 {commitments.map((c) => {
                   const v = validated[c.id];
                   return (
-                    <li key={c.id} className={`flex items-center gap-2.5 rounded-lg border-2 px-2.5 py-2 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}>
-                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
+                    <li key={c.id} className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1.5 ${v ? "border-[#8fd0a8] bg-[#f0fbf3]" : "border-[#f2c879] bg-[#fff9ec]"}`}>
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border-2 border-white shadow-sm ring-1 ring-slate-900/10 ${c.tint} ${c.iconColor}`}>
                         {(ICONS[c.id] ?? ICONS.dsa)()}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate whitespace-nowrap font-display text-[13.5px] font-extrabold leading-[1.25] text-[#102243]">{c.title}</span>
+                        <span className="block truncate whitespace-nowrap font-display text-[12.5px] font-extrabold leading-[1.2] text-[#102243]">{c.title}</span>
                         {v && c.effortMinutes != null ? (
-                          <span className={`block text-[11px] font-bold ${c.plannedMinutes != null && c.effortMinutes < c.plannedMinutes ? "text-rose-600" : "text-slate-400"}`}>
-                            Effort {formatElapsed(c.effortMinutes)} of {c.durationLabel} planned
+                          <span className={`block truncate text-[10.5px] font-bold leading-[1.2] ${c.plannedMinutes != null && c.effortMinutes < c.plannedMinutes ? "text-rose-600" : "text-slate-400"}`}>
+                            {formatElapsed(c.effortMinutes)} / {c.durationLabel}
                             {c.plannedMinutes != null && c.effortMinutes < c.plannedMinutes
-                              ? ` · under by ${formatElapsed(c.plannedMinutes - c.effortMinutes)}`
+                              ? ` · under ${formatElapsed(c.plannedMinutes - c.effortMinutes)}`
                               : ""}
                           </span>
                         ) : null}
                       </span>
-                      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-2 py-[3px] text-[11px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
+                      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-2 px-1.5 py-[2px] text-[10.5px] font-extrabold leading-[1.2] ${v ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]" : "border-amber-300 bg-amber-50 text-amber-700"}`}>
                         {v ? <CheckIcon className="h-3 w-3" /> : null}
                         {v ? `${v.yesCount}/3 Yes` : "Incomplete"}
                       </span>
@@ -1810,10 +1810,10 @@ export default function TodayPage() {
                 })}
               </ul>
 
-              <p className="mt-3.5 rounded-lg bg-[#eef2f7] px-3 py-2.5 text-[12px] leading-[1.45] text-slate-600">
-                <span className="font-bold text-[#102243]">Time taken</span> means clock time from start to finish. It is not study time.
+              <p className="mt-2.5 rounded-lg bg-[#eef2f7] px-2.5 py-2 text-[11px] leading-[1.4] text-slate-600">
+                <span className="font-bold text-[#102243]">Time taken</span> = clock time, start to finish — not study time.
               </p>
-              <button type="button" onClick={requestCloseTop} className="mt-3.5 h-11 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
+              <button type="button" onClick={requestCloseTop} className="mt-2.5 h-10 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[14px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
                 Done
               </button>
             </div>

@@ -1866,8 +1866,7 @@ def _active_interval(db: Session, user_id: uuid.UUID) -> models.ProtectionInterv
 def _covered_dates(db: Session, interval_id: uuid.UUID) -> list[date]:
     rows = db.scalars(select(models.ProtectionCoveredDate).where(
         models.ProtectionCoveredDate.protection_interval_id == interval_id,
-        models.ProtectionCoveredDate.covered_date,
-    )).all()
+    ).order_by(models.ProtectionCoveredDate.covered_date)).all()
     return sorted(r.covered_date for r in rows)
 
 
