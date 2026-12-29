@@ -1308,15 +1308,28 @@ export default function TodayPage() {
               </div>
             ) : null}
             {activeEpisodes.length > 0 ? (
-              <div className="mt-2 rounded-[12px] border-2 border-rose-200 bg-[#fff5f5] px-3.5 py-2">
-                <p className="text-[12px] font-bold text-rose-700">
-                  ⚠️{" "}
-                  {({ warning: "Accountability: Warning active", accountability: "Accountability active", checkpoint_recovery: "Checkpoint recovery active" } as Record<string, string>)[
-                    activeEpisodes[0].trigger_type
-                  ] ?? `Accountability: ${activeEpisodes[0].trigger_type} active`}
-                  {activeEpisodes[0].required_consecutive_fully_fulfilled
-                    ? ` — ${activeEpisodes[0].required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s) to clear`
-                    : ""}
+              <div className="mt-2 space-y-1 rounded-[12px] border-2 border-rose-200 bg-[#fff5f5] px-3.5 py-2">
+                {activeEpisodes.map((ep) => {
+                  const label =
+                    ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
+                      ep.trigger_type
+                    ] ?? ep.trigger_type;
+                  const req = ep.required_consecutive_fully_fulfilled ?? 0;
+                  const progress = Math.min(commitmentStreak ?? 0, req);
+                  const remaining = Math.max(0, req - progress);
+                  return (
+                    <p key={ep.id} className="text-[12px] font-bold leading-snug text-rose-700">
+                      ⚠️ {label}: {progress} of {req} clean day{req === 1 ? "" : "s"} done —{" "}
+                      {remaining === 0
+                        ? "done!"
+                        : remaining === 1
+                          ? "finish fully today to turn it off."
+                          : `${remaining} more fully-finished days to turn it off (today counts).`}
+                    </p>
+                  );
+                })}
+                <p className="text-[11px] font-medium leading-snug text-rose-500">
+                  A clean day = every task validated. Holiday-protected days pause the count.
                 </p>
               </div>
             ) : null}

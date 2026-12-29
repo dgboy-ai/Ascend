@@ -53,6 +53,30 @@ type ReportView = {
   }[];
 };
 
+function episodeLabel(trigger: string): string {
+  return (
+    ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
+      trigger
+    ] ?? trigger.replace(/_/g, " ")
+  );
+}
+
+function episodeLine(
+  ep: { trigger_type: string; required_consecutive_fully_fulfilled: number | null },
+  streak: number
+): string {
+  const req = ep.required_consecutive_fully_fulfilled ?? 0;
+  const progress = Math.min(streak, req);
+  const remaining = Math.max(0, req - progress);
+  const tail =
+    remaining === 0
+      ? "done!"
+      : remaining === 1
+        ? "finish fully today to turn it off."
+        : `${remaining} more fully-finished days to turn it off (today counts).`;
+  return `${episodeLabel(ep.trigger_type)} — ${progress} of ${req} clean day${req === 1 ? "" : "s"} done. ${tail}`;
+}
+
 function istDateKey(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
@@ -293,8 +317,7 @@ export default function MonitorPage() {
                   ) : null}
                   {(metrics?.active_episodes ?? []).map((ep) => (
                     <p key={ep.id} className="mt-1 text-[13px] font-medium text-amber-800">
-                      Active episode: <span className="font-extrabold capitalize">{(ep.trigger_type ?? "").replace(/_/g, " ")}</span>
-                      {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} fully fulfilled day(s)` : ""}
+                      ⚠️ {episodeLine(ep, metrics?.commitment_streak?.current ?? 0)}
                     </p>
                   ))}
                 </section>
@@ -421,20 +444,19 @@ export default function MonitorPage() {
             <>
               <section className={`${cardCls} mt-4`}>
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Accountability</h2>
+                  <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Missed-days record</h2>
                   <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11px] font-extrabold text-slate-500">
-                    {sectionErrors.metrics ? "—" : (metrics?.confirmed_avoidable_dates?.length ?? 0)} avoidable day(s)
+                    {sectionErrors.metrics ? "—" : (metrics?.confirmed_avoidable_dates?.length ?? 0)} missed day(s)
                   </span>
                 </div>
                 {sectionErrors.metrics ? (
                   <ErrorStateSection info={sectionErrors.metrics} title="Accountability couldn’t load" onRetry={retryLoad} />
                 ) : (metrics?.active_episodes ?? []).length === 0 ? (
-                  <p className="mt-2 text-[13px] font-medium leading-relaxed text-slate-500">No active episodes. When they trigger, they appear here with exactly how to restore.</p>
+                  <p className="mt-2 text-[13px] font-medium leading-relaxed text-slate-500">No missed-day warnings right now. If a day is missed, it shows here with exactly how to clear it.</p>
                 ) : (
                   (metrics?.active_episodes ?? []).map((ep) => (
                     <p key={ep.id} className="mt-2 rounded-[12px] border-2 border-[#f2c879] bg-[#fff9ec] px-3 py-2.5 text-[13px] font-semibold text-amber-800">
-                      <span className="capitalize">{(ep.trigger_type ?? "").replace(/_/g, " ")}</span>
-                      {ep.required_consecutive_fully_fulfilled ? ` — restore after ${ep.required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s).` : ""}
+                      ⚠️ {episodeLine(ep, metrics?.commitment_streak?.current ?? 0)}
                     </p>
                   ))
                 )}
