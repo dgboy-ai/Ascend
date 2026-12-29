@@ -1203,7 +1203,7 @@ export default function TodayPage() {
                       : "border-orange-200 bg-orange-50 text-orange-600"
                 }`}
               >
-                🔥 {commitmentStreak}d streak
+                🔥 {commitmentStreak}d streak{protectedToday ? " · paused" : ""}
               </span>
             ) : null}
           </div>

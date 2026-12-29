@@ -360,6 +360,11 @@ export default function SettingsPage() {
             <p className="mt-1 text-[12.5px] font-medium text-slate-500">
               Covers {(current.covered_dates ?? []).join(", ")} · expires {current.planned_expiry ? new Date(current.planned_expiry).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}
             </p>
+            {current.deactivated_by === "manual" ? (
+              <p className="mt-1.5 text-[12.5px] font-semibold text-slate-500">
+                Deactivated by you — today stays protected on record. Renew/activate again tomorrow.
+              </p>
+            ) : null}
             <label className="mt-4 block">
               <span className={labelCls}>Renewal reason (required, short)</span>
               <input className={inputCls} value={renewReason} onChange={(e) => { setRenewReason(e.target.value); clearProtectionFeedback(); }} placeholder="e.g. exams continue tomorrow" />
@@ -376,7 +381,7 @@ export default function SettingsPage() {
               </select>
               <button
                 type="button"
-                disabled={busy || !renewReason.trim()}
+                disabled={busy || !renewReason.trim() || current.deactivated_by === "manual"}
                 className={`${primaryBtn} flex-1`}
                 onClick={() => void runProtection(async () => { await renewProtection(category, renewReason.trim()); setRenewReason(""); }, "Protection renewed for the next day.")}
               >
@@ -385,7 +390,7 @@ export default function SettingsPage() {
             </div>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || Boolean(current.deactivated_at)}
               className={`${ghostBtn} mt-2.5 w-full`}
               onClick={() => void runProtection(() => deactivateProtection(), "Protection deactivated. Today stays protected on record.")}
             >

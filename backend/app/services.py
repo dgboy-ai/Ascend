@@ -414,6 +414,7 @@ def season_payload(db: Session, season: models.Season | None) -> dict | None:
                 "scheduled_days": getattr(sc, "scheduled_days", 127),
             }
             for sc in rows if sc.campaign_id in campaigns
+            and getattr(sc, "scheduled_days", 127) != 0
         ],
     }
 

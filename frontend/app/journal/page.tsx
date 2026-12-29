@@ -268,6 +268,7 @@ export default function JournalPage() {
     setUndoStack(undoStack.slice(0, -1));
     setRedoStack([...redoStack.slice(-49), body]);
     applyingHistoryRef.current = true;
+    lastHistoryPushRef.current = Date.now();
     setBody(prev);
     queueDraftSave({ id: editingId, title, body: prev, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate });
     requestAnimationFrame(() => bodyRef.current?.focus());
@@ -279,6 +280,7 @@ export default function JournalPage() {
     setRedoStack(redoStack.slice(0, -1));
     setUndoStack([...undoStack.slice(-49), body]);
     applyingHistoryRef.current = true;
+    lastHistoryPushRef.current = Date.now();
     setBody(next);
     queueDraftSave({ id: editingId, title, body: next, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate });
     requestAnimationFrame(() => bodyRef.current?.focus());
