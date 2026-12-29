@@ -70,6 +70,19 @@ const MicIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
   </svg>
 );
 
+const UndoIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+    <path d="M3 7v6h6" />
+    <path d="M21 17a9 9 0 0 0-15-6.7L3 13" />
+  </svg>
+);
+const RedoIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+    <path d="M21 7v6h-6" />
+    <path d="M3 17a9 9 0 0 1 15-6.7L21 13" />
+  </svg>
+);
+
 function friendlyEntryDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
@@ -104,6 +117,12 @@ export default function JournalPage() {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceBaseRef = useRef("");
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  // Body undo/redo history (typing bursts grouped; dictation segments undoable).
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
+  const prevBodyRef = useRef("");
+  const lastHistoryPushRef = useRef(0);
+  const applyingHistoryRef = useRef(false);
   const voiceSupported =
     typeof window !== "undefined" &&
     Boolean((window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ||
@@ -152,6 +171,7 @@ export default function JournalPage() {
         if (c && (c.title || c.body)) {
           setEditingId(c.id ?? null);
           setTitle(c.title ?? "");
+          resetHistory();
           setBody(c.body ?? "");
           setEntryDate(c.entryDate ?? new Date().toISOString().slice(0, 10));
           setTagsText((c.tags ?? []).join(", "));
@@ -168,6 +188,7 @@ export default function JournalPage() {
         if (local && (local.title || local.body)) {
           setEditingId(local.id ?? null);
           setTitle(local.title ?? "");
+          resetHistory();
           setBody(local.body ?? "");
           setEntryDate(local.entryDate ?? new Date().toISOString().slice(0, 10));
           setTagsText(Array.isArray(local.tags) ? local.tags.join(", ") : "");
@@ -213,9 +234,60 @@ export default function JournalPage() {
     });
   }, [editorOpen, editingId, title, body, tagsText, entryDate, bookmarked]);
 
+  // Record the pre-burst body for undo: first change after an 800ms pause
+  // pushes the previous text; rapid typing/dictation chunks group into it.
+  useEffect(() => {
+    const prev = prevBodyRef.current;
+    if (applyingHistoryRef.current) {
+      applyingHistoryRef.current = false;
+      prevBodyRef.current = body;
+      return;
+    }
+    if (prev !== body) {
+      const now = Date.now();
+      if (now - lastHistoryPushRef.current > 800) {
+        setUndoStack((s) => [...s.slice(-49), prev]);
+        setRedoStack([]);
+        lastHistoryPushRef.current = now;
+      }
+      prevBodyRef.current = body;
+    }
+  }, [body]);
+
+  function resetHistory() {
+    applyingHistoryRef.current = true;
+    lastHistoryPushRef.current = 0;
+    setUndoStack([]);
+    setRedoStack([]);
+  }
+
+  function undoBody() {
+    if (!undoStack.length) return;
+    stopListening();
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack(undoStack.slice(0, -1));
+    setRedoStack([...redoStack.slice(-49), body]);
+    applyingHistoryRef.current = true;
+    setBody(prev);
+    queueDraftSave({ id: editingId, title, body: prev, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate });
+    requestAnimationFrame(() => bodyRef.current?.focus());
+  }
+
+  function redoBody() {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack(redoStack.slice(0, -1));
+    setUndoStack([...undoStack.slice(-49), body]);
+    applyingHistoryRef.current = true;
+    setBody(next);
+    queueDraftSave({ id: editingId, title, body: next, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate });
+    requestAnimationFrame(() => bodyRef.current?.focus());
+  }
+
   function openNew() {
     setEditingId(null);
     setTitle("");
+    resetHistory();
     setBody("");
     setEntryDate(new Date().toISOString().slice(0, 10));
     setTagsText("");
@@ -227,6 +299,7 @@ export default function JournalPage() {
   function openEdit(entry: JournalEntryPayload) {
     setEditingId(entry.id);
     setTitle(entry.title);
+    resetHistory();
     setBody(entry.body);
     setEntryDate(entry.entry_date);
     setTagsText((entry.tags || []).join(", "));
@@ -524,9 +597,11 @@ export default function JournalPage() {
                   placeholder="Write freely, or tap the mic and speak. This is only for you."
                 />
               </label>
-              <div className="mt-2 flex flex-nowrap items-center gap-1.5 px-4">
-                <button type="button" aria-label="Bold selection" onClick={() => wrapSelection("**", "**")} className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-display text-[14px] font-extrabold text-[#102243] active:bg-slate-100">B</button>
-                <button type="button" aria-label="Italic selection" onClick={() => wrapSelection("*", "*")} className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-serif text-[14px] font-bold italic text-[#102243] active:bg-slate-100">I</button>
+              <div className="mt-2 flex flex-wrap items-center gap-1 px-4">
+                <button type="button" aria-label="Undo" disabled={!undoStack.length} onClick={undoBody} className="grid h-9 w-8 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white text-[#102243] active:bg-slate-100 disabled:opacity-35"> <UndoIcon /></button>
+                <button type="button" aria-label="Redo" disabled={!redoStack.length} onClick={redoBody} className="grid h-9 w-8 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white text-[#102243] active:bg-slate-100 disabled:opacity-35"> <RedoIcon /></button>
+                <button type="button" aria-label="Bold selection" onClick={() => wrapSelection("**", "**")} className="grid h-9 w-8 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-display text-[14px] font-extrabold text-[#102243] active:bg-slate-100">B</button>
+                <button type="button" aria-label="Italic selection" onClick={() => wrapSelection("*", "*")} className="grid h-9 w-8 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-serif text-[14px] font-bold italic text-[#102243] active:bg-slate-100">I</button>
                 <button type="button" aria-label="Insert checklist item" onClick={insertChecklist} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-slate-200 bg-white px-2.5 font-display text-[12px] font-extrabold text-[#102243] active:bg-slate-100">☑ List</button>
                 <span className="mx-0.5 h-6 w-px shrink-0 bg-slate-200" aria-hidden />
                 <button
