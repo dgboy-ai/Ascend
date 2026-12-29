@@ -22,11 +22,26 @@ def client(tmp_path):
         yield c
 
 
+def _force_all_days(client):
+    """Weekday rotation v5: make every draft campaign daily for deterministic tests."""
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_draft_season(db, user)
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            sc.scheduled_days = 127
+        db.commit()
+    finally:
+        db.close()
+
+
 def register(client):
     r = client.post("/auth/register-owner",
                     json={"email": "owner@example.com", "password": PW,
                           "display_name": "Test Owner"}, headers=MUT)
     assert r.status_code == 201, r.text
+    _force_all_days(client)
     accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert accepted.status_code == 200, accepted.text
     return r.json()
@@ -174,7 +189,7 @@ def test_reconciliation_recovery_and_escalation(client):
         ]
     finally:
         db.close()
-    assert len(dispositions) == 2
+    assert len(dispositions) == 4
 
     rec = client.post(f"/reconciliation/{mission_id}",
                       json={"dispositions": dispositions}, headers=MUT)
@@ -189,7 +204,7 @@ def test_reconciliation_recovery_and_escalation(client):
     recovery = [a for a in started.json()["assignments"] if a["assignment_kind"] == "recovery"]
     assert len(recovery) == 1
     assert recovery[0]["campaign_slug"] == "ai-engineering"
-    assert started.json()["assignment_count"] == 5
+    assert started.json()["assignment_count"] == 7
 
     # Validate everything and finish fully: clears the recovery backlog item and
     # restores Warning (1 consecutive fully fulfilled) but not Accountability (needs 2).

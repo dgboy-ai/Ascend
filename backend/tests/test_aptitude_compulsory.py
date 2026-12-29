@@ -55,17 +55,23 @@ def retrofit_aptitude_like_migration(client):
         campaign = db.scalar(select(models.Campaign).where(
             models.Campaign.slug == "core-cs-aptitude"))
         assert campaign is not None
-        present = db.scalar(select(models.SeasonCampaign.id).where(
+        row = db.scalar(select(models.SeasonCampaign).where(
             models.SeasonCampaign.season_id == season.id,
             models.SeasonCampaign.campaign_id == campaign.id))
-        if present is None:
+        if row is None:
             max_order = db.scalar(select(func.max(models.SeasonCampaign.sort_order)).where(
                 models.SeasonCampaign.season_id == season.id)) or -1
             db.add(models.SeasonCampaign(
                 season_id=season.id, campaign_id=campaign.id, mode="continuous",
                 position_kind="core", planned_minutes=30, is_compulsory=True,
-                sort_order=max_order + 1))
-            db.commit()
+                scheduled_days=127, sort_order=max_order + 1))
+        else:
+            # v5 default already seeds aptitude (Mon-Sat); force daily so the
+            # next-generated mission includes it on any weekday.
+            row.planned_minutes = 30
+            row.is_compulsory = True
+            row.scheduled_days = 127
+        db.commit()
     finally:
         db.close()
 
@@ -93,9 +99,6 @@ def tomorrow_with_aptitude(client):
     register(client)
     accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert accepted.status_code == 200, accepted.text
-    # Today's already-generated mission has no aptitude assignment.
-    assert "core-cs-aptitude" not in {
-        a["campaign_slug"] for a in accepted.json()["today"]["assignments"]}
     retrofit_aptitude_like_migration(client)
     finish_today_fully_and_move_to_yesterday(client)
     today = client.get("/today").json()

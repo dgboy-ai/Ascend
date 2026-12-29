@@ -7,6 +7,32 @@ from app.main import create_app
 MUT = {"X-Ascend-CSRF": "1"}
 PW = "correct-horse-1"
 
+# v5 weekday-rotation default season (draft seed order).
+V5_DEFAULT_SLUGS = ["dsa", "ai-engineering", "communication-leadership",
+                    "core-cs-aptitude", "career-ship", "project-inventory"]
+V5_MASKS = {"dsa": 63, "ai-engineering": 21, "communication-leadership": 127,
+            "core-cs-aptitude": 63, "career-ship": 8, "project-inventory": 6}
+V5_PLANNED = {"dsa": 120, "ai-engineering": 90, "communication-leadership": 30,
+              "core-cs-aptitude": 30, "career-ship": 60, "project-inventory": 90}
+
+
+def _force_all_days(client):
+    """Make every draft campaign daily (deterministic mission shape)."""
+    from sqlalchemy import select
+
+    from app import models, services
+
+    db = client.app_ref.state.session_factory()  # type: ignore[attr-defined]
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_draft_season(db, user)
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            sc.scheduled_days = 127
+        db.commit()
+    finally:
+        db.close()
+
 
 @pytest.fixture()
 def client(tmp_path):
@@ -41,10 +67,10 @@ def test_first_opening_onboarding_state_and_no_season_activation(client):
     assert draft["activation_date"] is None
     assert draft["original_start_date"] is None
     assert draft["planned_eligible_days"] is None  # dates not invented
-    assert [c["slug"] for c in draft["campaigns"]] == ["dsa", "ai-engineering", "communication-leadership", "career-ship"]
-    assert [c["title"] for c in draft["campaigns"]] == ["DSA Mastery", "AI Engineering", "Communication & Leadership", "Career & Ship"]
-    assert [c["mode"] for c in draft["campaigns"]] == ["primary", "primary", "continuous", "continuous"]
-    assert sum(c["planned_minutes"] for c in draft["campaigns"]) == 315
+    assert [c["slug"] for c in draft["campaigns"]] == V5_DEFAULT_SLUGS
+    assert [c["title"] for c in draft["campaigns"]] == ["DSA Mastery", "AI Engineering", "Communication & Leadership", "Core CS & Aptitude", "Career & Ship", "Project Inventory"]
+    assert [c["mode"] for c in draft["campaigns"]] == ["primary", "continuous", "continuous", "continuous", "continuous", "continuous"]
+    assert sum(c["planned_minutes"] for c in draft["campaigns"]) == 420
 
     # Today is unreachable before acceptance.
     assert client.get("/today").status_code == 409
@@ -77,7 +103,11 @@ def test_accept_season_prepares_but_does_not_start_mission(client):
     assert body["season"]["activation_date"] is not None
     assert body["today"]["state"] == "unstarted"  # activation != mission start
     assert body["today"]["started_at"] is None
-    assert body["today"]["assignment_count"] == 4
+    from app.services import today_ist
+
+    wd = today_ist().weekday()
+    assert body["today"]["assignment_count"] == sum(
+        1 for m in V5_MASKS.values() if (m >> wd) & 1)
 
     # Bootstrap now routes to Today with the same mission.
     boot = client.get("/bootstrap").json()
@@ -132,7 +162,12 @@ def test_accept_with_inline_edits(client):
         "campaigns": [{"slug": "dsa", "planned_minutes": 60}],
     }, headers=MUT)
     assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["today"]["planned_total_minutes"] == 255
+    from app.services import today_ist
+
+    wd = today_ist().weekday()
+    planned = {**V5_PLANNED, "dsa": 60}
+    assert accepted.json()["today"]["planned_total_minutes"] == sum(
+        planned[s] for s, m in V5_MASKS.items() if (m >> wd) & 1)
     assert accepted.json()["today"]["state"] == "unstarted"
 
 
@@ -167,8 +202,7 @@ def test_season_auto_completes_after_deadline_and_next_draft(client):
     draft = boot["onboarding"]["season"]
     assert draft["status"] == "draft"
     assert draft["name"].startswith("Season 02")
-    assert [c["slug"] for c in draft["campaigns"]] == [
-        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+    assert [c["slug"] for c in draft["campaigns"]] == V5_DEFAULT_SLUGS
 
     again = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert again.status_code == 200, again.text
@@ -290,8 +324,7 @@ def test_draft_patch_add_and_remove_campaigns(client):
                        "planned_minutes": 45, "is_compulsory": True}]})
     assert added.status_code == 200, added.text
     campaigns = added.json()["season"]["campaigns"]
-    assert [c["slug"] for c in campaigns] == [
-        "dsa", "ai-engineering", "communication-leadership", "career-ship", "foundation"]
+    assert [c["slug"] for c in campaigns] == V5_DEFAULT_SLUGS + ["foundation"]
     foundation = campaigns[-1]
     assert foundation["mode"] == "continuous"
     assert foundation["planned_minutes"] == 45
@@ -302,18 +335,21 @@ def test_draft_patch_add_and_remove_campaigns(client):
         "campaigns": [{"slug": "nope", "planned_minutes": 30}]})
     assert bad.status_code == 422
 
-    # A third primary is rejected over the final set (incl. additions).
-    third = client.patch("/onboarding/draft", headers=MUT, json={
+    # A second primary is allowed; a third is rejected over the final set.
+    second = client.patch("/onboarding/draft", headers=MUT, json={
         "campaigns": [{"slug": "core-cs-aptitude", "mode": "primary",
                        "planned_minutes": 30}]})
+    assert second.status_code == 200, second.text
+    third = client.patch("/onboarding/draft", headers=MUT, json={
+        "campaigns": [{"slug": "foundation", "mode": "primary",
+                       "planned_minutes": 45}]})
     assert third.status_code == 422
 
     # Removing the added campaign restores the seeded four.
     removed = client.patch("/onboarding/draft", headers=MUT, json={
         "remove_campaign_slugs": ["foundation"]})
     assert removed.status_code == 200, removed.text
-    assert [c["slug"] for c in removed.json()["season"]["campaigns"]] == [
-        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+    assert [c["slug"] for c in removed.json()["season"]["campaigns"]] == V5_DEFAULT_SLUGS
 
     # Removing a slug that is not in the draft is rejected.
     missing = client.patch("/onboarding/draft", headers=MUT, json={
@@ -322,18 +358,19 @@ def test_draft_patch_add_and_remove_campaigns(client):
 
     # The last remaining commitment cannot be removed.
     last = client.patch("/onboarding/draft", headers=MUT, json={
-        "remove_campaign_slugs": ["dsa", "ai-engineering", "communication-leadership", "career-ship"]})
+        "remove_campaign_slugs": V5_DEFAULT_SLUGS})
     assert last.status_code == 422
 
 
 def test_career_ship_never_gates_fulfilment(client):
     register(client)
+    _force_all_days(client)
     accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert accepted.status_code == 200, accepted.text
     assignments = accepted.json()["today"]["assignments"]
     by_slug = {a.get("campaign_slug"): a["id"] for a in assignments}
-    gating_ids = [by_slug.get(s) or assignments[i]["id"] for i, s in enumerate(
-        ["dsa", "ai-engineering", "communication-leadership"])]
+    assert by_slug.get("career-ship")  # forced all-days: present today
+    gating_ids = [a["id"] for a in assignments if a.get("campaign_slug") != "career-ship"]
 
     started = client.post("/today/start", json={}, headers=MUT)
     assert started.status_code == 200, started.text

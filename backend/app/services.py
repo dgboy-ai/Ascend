@@ -191,13 +191,19 @@ def _seed_season_campaigns(db: Session, season: models.Season, plan=None) -> Non
         return next(c for c in campaigns if c.slug == slug)
 
     if plan is None:
+        # v5 weekday rotation default (owner decision 2026-12-29): masks are
+        # Mon=1 Tue=2 Wed=4 Thu=8 Fri=16 Sat=32 Sun=64; 127 = every day.
         plan = [
-            ("dsa", "primary", 120, False, 0),
-            ("ai-engineering", "primary", 120, False, 1),
-            ("communication-leadership", "continuous", 30, True, 2),
-            ("career-ship", "continuous", 45, False, 3),
+            ("dsa", "primary", 120, False, 0, 63),
+            ("ai-engineering", "continuous", 90, False, 1, 21),
+            ("communication-leadership", "continuous", 30, True, 2, 127),
+            ("core-cs-aptitude", "continuous", 30, True, 3, 63),
+            ("career-ship", "continuous", 60, False, 4, 8),
+            ("project-inventory", "continuous", 90, False, 5, 6),
         ]
-    for slug, mode, minutes, compulsory, order in plan:
+    for entry in plan:
+        slug, mode, minutes, compulsory, order = entry[:5]
+        mask = entry[5] if len(entry) > 5 else 127
         db.add(models.SeasonCampaign(
             season_id=season.id,
             campaign_id=by_slug(slug).id,
@@ -205,6 +211,7 @@ def _seed_season_campaigns(db: Session, season: models.Season, plan=None) -> Non
             position_kind="core",
             planned_minutes=minutes,
             is_compulsory=compulsory,
+            scheduled_days=mask,
             sort_order=order,
         ))
     db.flush()
@@ -337,6 +344,8 @@ def apply_season_patch(db: Session, season: models.Season, patch: dict) -> model
                     sc.planned_minutes = item["planned_minutes"]
                 if item.get("is_compulsory") is not None:
                     sc.is_compulsory = bool(item["is_compulsory"])
+                if item.get("scheduled_days") is not None:
+                    sc.scheduled_days = item["scheduled_days"]
             else:
                 next_order += 1
                 db.add(models.SeasonCampaign(
@@ -346,6 +355,7 @@ def apply_season_patch(db: Session, season: models.Season, patch: dict) -> model
                     position_kind="core",
                     planned_minutes=item.get("planned_minutes") or 30,
                     is_compulsory=bool(item.get("is_compulsory")),
+                    scheduled_days=item["scheduled_days"] if item.get("scheduled_days") is not None else 127,
                     sort_order=next_order,
                 ))
     db.flush()
@@ -401,6 +411,7 @@ def season_payload(db: Session, season: models.Season | None) -> dict | None:
                 "mode": sc.mode,
                 "planned_minutes": sc.planned_minutes,
                 "is_compulsory": sc.is_compulsory,
+                "scheduled_days": getattr(sc, "scheduled_days", 127),
             }
             for sc in rows if sc.campaign_id in campaigns
         ],
@@ -417,10 +428,13 @@ PLANNED_SEASON_PRESETS: list[dict] = [
     dict(
         number=2, name="Season 02: Builder",
         objectives="Deepen DSA patterns and reach AI Engineering RAG/agents (L4-L6) while keeping daily speaking and aptitude practice compulsory.",
-        campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "primary", 120, False),
+        campaigns=[("dsa", "primary", 120, False), ("ai-engineering", "continuous", 90, False),
                    ("communication-leadership", "continuous", 30, True),
                    ("core-cs-aptitude", "continuous", 30, True),
-                   ("career-ship", "continuous", 45, False)],
+                   ("career-ship", "continuous", 60, False),
+                   ("project-inventory", "continuous", 90, False)],
+        masks={"dsa": 63, "ai-engineering": 21, "communication-leadership": 127,
+               "core-cs-aptitude": 63, "career-ship": 8, "project-inventory": 6},
     ),
     dict(
         number=3, name="Season 03: Engineer",
@@ -498,8 +512,9 @@ def ensure_planned_seasons(db: Session, user: models.User) -> list[models.Season
         )
         db.add(season)
         db.flush()
+        masks = preset.get("masks", {})
         plan = [
-            (slug, mode, minutes, compulsory, order)
+            (slug, mode, minutes, compulsory, order, masks.get(slug, 127))
             for order, (slug, mode, minutes, compulsory) in enumerate(preset["campaigns"])
         ]
         _seed_season_campaigns(db, season, plan=plan)
@@ -950,6 +965,12 @@ def is_protected(db: Session, user_id: uuid.UUID, day: date) -> bool:
     return row is not None
 
 
+def _is_scheduled(scheduled_days: int | None, day: date) -> bool:
+    """Weekday-mask check (bit 0 = Monday ... bit 6 = Sunday); None = daily."""
+    mask = 127 if scheduled_days is None else scheduled_days
+    return bool((mask >> day.weekday()) & 1)
+
+
 def get_or_create_mission(
     db: Session, user_id: uuid.UUID, season: models.Season, od: models.OperationalDay
 ) -> models.Mission:
@@ -975,6 +996,8 @@ def get_or_create_mission(
         select(models.Campaign).where(
             models.Campaign.curriculum_version_id == season.curriculum_version_id)).all()}
     for sc in scs:
+        if not _is_scheduled(getattr(sc, "scheduled_days", 127), od.operational_date):
+            continue
         camp = campaigns[sc.campaign_id]
         db.add(models.MissionAssignment(
             mission_id=mission.id,

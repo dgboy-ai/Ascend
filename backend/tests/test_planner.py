@@ -63,9 +63,10 @@ def test_plan_materializes_presets_idempotently(client):
     assert all(s["status"] == "planned" for s in seasons)
     s02 = seasons[0]
     assert [c["slug"] for c in s02["campaigns"]] == [
-        "dsa", "ai-engineering", "communication-leadership", "core-cs-aptitude", "career-ship"]
+        "dsa", "ai-engineering", "communication-leadership", "core-cs-aptitude", "career-ship", "project-inventory"]
     assert [c["mode"] for c in s02["campaigns"]] == [
-        "primary", "primary", "continuous", "continuous", "continuous"]
+        "primary", "continuous", "continuous", "continuous", "continuous", "continuous"]
+    assert [c["scheduled_days"] for c in s02["campaigns"]] == [63, 21, 127, 63, 8, 6]
     s07 = seasons[-1]
     comm = next(c for c in s07["campaigns"] if c["slug"] == "communication-leadership")
     assert comm["mode"] == "primary" and comm["is_compulsory"] is True
@@ -179,7 +180,7 @@ def test_plan_payload_carryover_and_colon_names(client):
     payload = raw.json()
     # Season 01 (draft) campaigns seed the Follow-up badges for Season 02.
     assert [c["slug"] for c in payload["carryover_from"]] == [
-        "dsa", "ai-engineering", "communication-leadership", "career-ship"]
+        "dsa", "ai-engineering", "communication-leadership", "core-cs-aptitude", "career-ship", "project-inventory"]
     assert all("\u2014" not in s["name"] for s in payload["seasons"])
     assert payload["seasons"][0]["name"] == "Season 02: Builder"
 

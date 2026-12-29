@@ -18,11 +18,30 @@ def client(tmp_path):
 MUT = {"X-Ascend-CSRF": "1"}
 
 
+def _force_all_days(client, email="owner@example.com"):
+    """Weekday rotation v5: make every draft campaign daily for deterministic tests."""
+    from sqlalchemy import select
+
+    from app import models, services
+
+    db = client.app_ref.state.session_factory()  # type: ignore[attr-defined]
+    try:
+        user = db.scalar(select(models.User).where(models.User.email == email))
+        season = services.ensure_draft_season(db, user)
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            sc.scheduled_days = 127
+        db.commit()
+    finally:
+        db.close()
+
+
 def register(client, email="owner@example.com", password="correct-horse-1"):
     r = client.post("/auth/register-owner",
                     json={"email": email, "password": password, "display_name": "Test Owner"},
                     headers=MUT)
     if r.status_code == 201:
+        _force_all_days(client, email)
         accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
         assert accepted.status_code == 200, accepted.text
     return r
@@ -64,8 +83,8 @@ def test_today_flow(client):
     assert boot1.status_code == 200, boot1.text
     today = boot1.json()["today"]
     assert boot1.json()["visit"]["first_today"] is True
-    assert len(today["assignments"]) == 4
-    assert today["planned_total_minutes"] == 315
+    assert len(today["assignments"]) == 6
+    assert today["planned_total_minutes"] == 420
     assert today["state"] == "unstarted"
 
     boot2 = client.get("/bootstrap")
@@ -131,7 +150,7 @@ def test_today_flow(client):
     assert one.status_code == 200
     assert one.json()["payload"]["validated_count"] == 1
 
-    # Backlog + provisional failure events created for the 2 incomplete core assignments.
+    # Backlog + provisional failure events created for the 4 incomplete core assignments.
     from sqlalchemy import select
 
     from app import models
@@ -141,9 +160,9 @@ def test_today_flow(client):
     try:
         backlog = db.scalars(select(models.BacklogItem)).all()
         failures = db.scalars(select(models.FailureEvent)).all()
-        assert len(backlog) == 2
+        assert len(backlog) == 4
         assert {b.state for b in backlog} == {"outstanding"}
-        assert len(failures) == 2
+        assert len(failures) == 4
         assert {f.status for f in failures} == {"provisional"}
     finally:
         db.close()

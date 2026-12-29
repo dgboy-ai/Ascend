@@ -46,6 +46,7 @@ class DraftCampaignIn(BaseModel):
     mode: Literal["primary", "continuous", "accountability"] | None = None
     planned_minutes: int | None = None
     is_compulsory: bool | None = None
+    scheduled_days: int | None = Field(default=None, ge=0, le=127)
 
 
 class SeasonPlanIn(BaseModel):

@@ -216,6 +216,7 @@ export type OnboardingSeason = {
     mode: string;
     planned_minutes: number | null;
     is_compulsory: boolean;
+    scheduled_days?: number;
   }[];
 };
 
@@ -289,6 +290,7 @@ export type SeasonPlanPayload = {
     mode?: string;
     planned_minutes?: number;
     is_compulsory?: boolean;
+    scheduled_days?: number;
   }[];
   remove_campaign_slugs?: string[];
 };
@@ -320,6 +322,7 @@ export type PlanSeasonInput = {
     mode?: string;
     planned_minutes?: number;
     is_compulsory?: boolean;
+    scheduled_days?: number;
   }[];
   remove_campaign_slugs?: string[];
 };

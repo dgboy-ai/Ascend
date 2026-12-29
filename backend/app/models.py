@@ -184,6 +184,8 @@ class SeasonCampaign(Base):
     position_kind: Mapped[str] = mapped_column(String(32), default="core", nullable=False)
     planned_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_compulsory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Weekday mask (bit 0 = Monday ... bit 6 = Sunday); 127 = every day.
+    scheduled_days: Mapped[int] = mapped_column(Integer, default=127, nullable=False)
     source_assignment_id: Mapped[uuid.UUID | None] = mapped_column(UUIDType, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

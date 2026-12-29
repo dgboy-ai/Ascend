@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app import models
 from app.config import Settings
 from app.main import create_app
+from app import services
 from app.services import now_utc
 
 MUT = {"X-Ascend-CSRF": "1"}
@@ -37,7 +38,22 @@ def db_of(client):
     return client.app_ref.state.session_factory()  # type: ignore[attr-defined]
 
 
+def _force_all_days(client):
+    """Weekday rotation v5: make every draft campaign daily for deterministic tests."""
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_draft_season(db, user)
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            sc.scheduled_days = 127
+        db.commit()
+    finally:
+        db.close()
+
+
 def start_today(client):
+    _force_all_days(client)
     accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
     assert accepted.status_code == 200, accepted.text
     by_slug = {a["campaign_slug"]: a["id"] for a in accepted.json()["today"]["assignments"]}

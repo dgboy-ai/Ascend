@@ -149,7 +149,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done", intro = true
               ...s,
               campaigns: [
                 ...s.campaigns,
-                { slug, title: campaign.title, mode: "continuous", planned_minutes: 30, is_compulsory: false },
+                { slug, title: campaign.title, mode: "continuous", planned_minutes: 30, is_compulsory: false, scheduled_days: 127 },
               ],
             }
       )
@@ -244,6 +244,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done", intro = true
             mode: c.mode,
             planned_minutes: c.planned_minutes ?? undefined,
             is_compulsory: c.is_compulsory,
+            scheduled_days: c.scheduled_days ?? 127,
           })),
           ...(removed.length > 0 ? { remove_campaign_slugs: removed } : {}),
         };
@@ -342,7 +343,7 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done", intro = true
           ‹ Prev
         </button>
         <p className="min-w-0 flex-1 text-center font-display text-[13px] font-extrabold text-[#102243]" aria-live="polite">
-          Season {seasonNumber(s.name, activeIndex + 2)} of {seasons.length} · {minutesLabel(activeTotal)}/day
+          Season {seasonNumber(s.name, activeIndex + 2)} of {seasons.length} · {minutesLabel(activeTotal)} planned
         </p>
         <button
           type="button"
@@ -526,6 +527,33 @@ export default function SeasonPlanner({ onDone, doneLabel = "Done", intro = true
                       Min/day
                     </span>
                   </label>
+                </div>
+                <div className="mt-2 flex items-center gap-1">
+                  <span className="mr-1 text-[10px] font-extrabold uppercase tracking-[0.07em] text-slate-400">Days</span>
+                  {(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const).map((label, idx) => {
+                    const mask = c.scheduled_days ?? 127;
+                    const on = Boolean((mask >> idx) & 1);
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`${c.title}: toggle ${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][idx]}`}
+                        onClick={() =>
+                          updateCampaign(s.id, c.slug, {
+                            scheduled_days: on ? mask & ~(1 << idx) : mask | (1 << idx),
+                          })
+                        }
+                        className={
+                          on
+                            ? "grid h-7 w-7 place-items-center rounded-full bg-[#2456e6] text-[10px] font-extrabold text-white transition active:scale-95"
+                            : "grid h-7 w-7 place-items-center rounded-full border border-slate-300 bg-white text-[10px] font-extrabold text-slate-400 transition active:scale-95"
+                        }
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="mt-1 text-right">
                   <button

@@ -32,7 +32,24 @@ def register(client):
                     json={"email": "owner@example.com", "password": PW,
                           "display_name": "Divyansh Gupta"}, headers=MUT)
     assert r.status_code == 201, r.text
+    _force_all_days(client)
     return r.json()
+
+
+def _force_all_days(client):
+    """Weekday rotation v5: make every draft campaign daily for deterministic tests."""
+    from app import services
+
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_draft_season(db, user)
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            sc.scheduled_days = 127
+        db.commit()
+    finally:
+        db.close()
 
 
 def db_of(client):
@@ -81,6 +98,11 @@ def test_focus_start_effort_and_under_flag(client):
     comm = client.post(f"/today/campaigns/{by_slug['communication-leadership']}/validation-attempts",
                        json={"answers": [True, True, True]}, headers=MUT)
     assert comm.status_code == 201
+
+    for slug in ("core-cs-aptitude", "project-inventory"):
+        r = client.post(f"/today/campaigns/{by_slug[slug]}/validation-attempts",
+                        json={"answers": [True, True, True]}, headers=MUT)
+        assert r.status_code == 201, r.text
 
     # Career & Ship (tracked-only) unvalidated: no confirmation needed and
     # the day still closes fully fulfilled despite under-effort flags.
