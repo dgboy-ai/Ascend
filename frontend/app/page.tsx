@@ -16,6 +16,7 @@ import {
   type ErrorInfo,
 } from "@/components/ErrorState";
 import { clearUnsaved, readUnsaved, stashUnsaved } from "@/lib/unsaved";
+import { DSA_TASKS } from "@/lib/dsaTasks";
 import {
   ApiError,
   amendAttempt,
@@ -147,6 +148,19 @@ const COMMITMENTS: CommitmentDef[] = [
       "Did you update your tracker and log evidence?",
     ],
   },
+  {
+    id: "project",
+    title: "HeroRAG Build",
+    subtitle: "Project Inventory",
+    durationLabel: "90m",
+    tint: "bg-[#fff1e6]",
+    iconColor: "text-[#c2410c]",
+    questions: [
+      "Did you ship one HeroRAG ticket or fix?",
+      "Did you measure or evaluate the change?",
+      "Did you commit the code to GitHub?",
+    ],
+  },
 ];
 
 /* Local commitment ids -> backend campaign slugs (and back). */
@@ -156,6 +170,7 @@ const SLUG_BY_COMMITMENT: Record<string, string> = {
   comm: "communication-leadership",
   aptitude: "core-cs-aptitude",
   career: "career-ship",
+  project: "project-inventory",
 };
 const COMMITMENT_BY_SLUG: Record<string, string> = Object.fromEntries(
   Object.entries(SLUG_BY_COMMITMENT).map(([id, slug]) => [slug, id])
@@ -266,6 +281,9 @@ const ChatIcon = () => (
 const CalendarIcon = ({ className = "h-[22px] w-[22px]" }: { className?: string }) => (
   <svg {...svgProps} className={className}><path d="M8 2v4M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /></svg>
 );
+const GridIcon = () => (
+  <svg {...svgProps} className="h-[22px] w-[22px]"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>
+);
 const BriefcaseIcon = () => (
   <svg {...svgProps} className="h-[22px] w-[22px]"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
 );
@@ -287,6 +305,7 @@ const ICONS: Record<string, () => React.ReactNode> = {
   comm: () => <ChatIcon />,
   aptitude: () => <ChartIcon />,
   career: () => <BriefcaseIcon />,
+  project: () => <GridIcon />,
   recovery: () => <ChatIcon />,
 };
 
@@ -773,18 +792,29 @@ export default function TodayPage() {
     Math.ceil((Date.UTC(2027, 2, 31) - Date.UTC(raceY, raceM - 1, raceD)) / 86400000)
   );
   const dsaRemaining = Math.max(0, 201 - dsaTaskNum);
-  const racePace =
-    raceDaysLeft && raceDaysLeft > 0 ? (dsaRemaining / raceDaysLeft).toFixed(1) : null;
+  // Pace denominator = remaining DSA-scheduled days (Mon-Sat), not calendar days.
+  const raceDsaDays = (() => {
+    let count = 0;
+    const end = Date.UTC(2027, 2, 31);
+    for (let t = Date.UTC(raceY, raceM - 1, raceD); t <= end; t += 86400000) {
+      if (new Date(t).getUTCDay() !== 0) count += 1;
+    }
+    return count;
+  })();
+  const racePace = raceDsaDays > 0 ? (dsaRemaining / raceDsaDays).toFixed(1) : null;
+  const isJan1 = raceY === 2027 && raceM === 1 && raceD === 1;
   const showBedNudge = !startedAt && !isFinished && !protectedToday && istHour >= 10 && istHour < 13;
   const streakLabel = commitmentStreak ? `${commitmentStreak}-day streak` : "No streak yet";
   const panicTitle =
     panicTier === "critical"
-      ? `🔥 ${streakLabel} ends tonight — ${minsToMidnight} minutes left. Validate DSA now.`
+      ? `🔥 ${streakLabel} ends at midnight — validate DSA by 23:00 or accept the loss and sleep.`
       : panicTier === "danger"
         ? `🚨 ${streakLabel} dies at midnight — ${hrsLeftLabel} left. DSA first.`
         : panicTier === "risk"
           ? `⚠️ Streak at risk — ${dsaPending ? "DSA not validated yet" : "commitments pending"} · deadline in ${hrsLeftLabel}.`
-          : `🔥 ${streakLabel} · ${dsaPending ? "DSA pending today" : "finish today's commitments"}`;
+          : isJan1
+            ? `🎉 Day 1 of 90 — placement sprint begins · ${streakLabel}`
+            : `🔥 ${streakLabel} · ${dsaPending ? "DSA pending today" : "finish today's commitments"}`;
   const panicBoxCls =
     panicTier === "critical"
       ? "border-rose-400 bg-rose-600"
@@ -802,6 +832,9 @@ export default function TodayPage() {
           ? "text-amber-800"
           : "text-orange-700";
   const panicSubCls = panicTier === "critical" ? "text-rose-100" : "text-slate-600";
+  const fakeSafeDsa = commitments.find(
+    (c) => isDsaCommitment(c) && validated[c.id] && c.effortMinutes != null && c.effortMinutes < 25
+  );
 
   const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
   const incompleteText =
@@ -1257,7 +1290,7 @@ export default function TodayPage() {
               <div aria-live="polite" className={`mt-3 rounded-[14px] border-2 px-3.5 py-2.5 ${panicBoxCls}`}>
                 <p className={`font-display text-[13px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
                 <p className={`mt-0.5 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
-                  🏁 {raceDaysLeft} days to Mar 31 · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
+                  🏁 {raceDaysLeft} days to Mar 31 ({raceDsaDays} DSA days) · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
                   {commitmentStreak === 0 ? " · finish today fully to start your streak" : ""}
                 </p>
                 {showBedNudge ? (
@@ -1265,6 +1298,13 @@ export default function TodayPage() {
                     🛏️ Bed ≠ desk — bath first, then sit at the desk. Sleepy? 20-min sofa nap + alarm, never the bed.
                   </p>
                 ) : null}
+              </div>
+            ) : null}
+            {fakeSafeDsa && !isFinished ? (
+              <div className="mt-2 rounded-[12px] border-2 border-amber-200 bg-[#fff9ec] px-3.5 py-2">
+                <p className="text-[12px] font-bold text-amber-800">
+                  ⚠️ DSA validated on {fakeSafeDsa.effortMinutes}m focus — sprint minimum is 25m. The streak counts it; you know it was light.
+                </p>
               </div>
             ) : null}
             {activeEpisodes.length > 0 ? (
@@ -1335,6 +1375,11 @@ export default function TodayPage() {
                 // started and DSA focus running/paused (or already validated).
                 const dsaStepperUnlocked =
                   isDsa && Boolean(startedAt) && !isFinished && (Boolean(c.focusStartedAt) || done);
+                const dsaTaskInfo =
+                  isDsa && c.id !== "recovery" ? DSA_TASKS[dsaTaskNum] : undefined;
+                const displaySubtitle = dsaTaskInfo
+                  ? `${dsaTaskInfo.title} · ${dsaTaskInfo.source}`
+                  : c.subtitle;
                 const underEffort =
                   done &&
                   c.effortMinutes != null &&
@@ -1349,9 +1394,9 @@ export default function TodayPage() {
                       {(ICONS[c.id] ?? ICONS.dsa)()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-display text-[15px] font-extrabold leading-[1.3] tracking-[-0.01em] text-[#102243]">{c.title}</h3>
-                      {c.subtitle ? (
-                        <p className="mt-0.5 text-[12.5px] font-medium leading-[1.35] text-slate-500">{c.subtitle}</p>
+                      <h3 className="font-display text-[15px] font-extrabold leading-[1.2] tracking-[-0.01em] text-[#102243]">{c.title}</h3>
+                      {displaySubtitle ? (
+                        <p className="mt-0.5 text-[12px] font-medium leading-snug text-slate-500">{displaySubtitle}</p>
                       ) : null}
                       {c.compulsory ? (
                         <span className="mt-1.5 inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
@@ -1364,11 +1409,17 @@ export default function TodayPage() {
                         </span>
                       ) : null}
                       {isDsa && !done ? (
-                        <p className="mt-1.5 text-[12px] font-extrabold text-[#2456e6]">
+                        <span
+                          className={`mt-1.5 inline-block rounded-md border px-2 py-[3px] text-[11px] font-extrabold leading-none ${
+                            focusMins != null && focusMins >= 25
+                              ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]"
+                              : "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]"
+                          }`}
+                        >
                           {focusMins != null && focusMins >= 25
                             ? "✓ 25m sprint done — keep going"
                             : "🎯 First: 25m sprint"}
-                        </p>
+                        </span>
                       ) : null}
                       {isDsa ? (
                         <div className="mt-1.5 flex flex-nowrap items-center gap-1.5">
@@ -1432,7 +1483,7 @@ export default function TodayPage() {
                         )
                       ) : null}
                       {done && c.effortMinutes != null ? (
-                        <p className={`mt-1 text-[12px] font-bold ${underEffort ? "text-rose-600" : "text-slate-500"}`}>
+                        <p className={`mt-1 text-[11.5px] font-bold leading-snug ${underEffort ? "text-rose-600" : "text-slate-500"}`}>
                           Effort {formatElapsed(c.effortMinutes)} of {c.durationLabel} planned
                           {underEffort && c.plannedMinutes != null
                             ? ` · under by ${formatElapsed(c.plannedMinutes - c.effortMinutes)}`
