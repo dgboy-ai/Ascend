@@ -33,6 +33,8 @@ import {
   patchUserSettings,
   startToday,
   submitAttempt,
+  getMetricsOverview,
+  type MetricsOverview,
   type BacklogItemPayload,
   type CompletedSeason,
   type PendingMission,
@@ -319,6 +321,8 @@ export default function TodayPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [dsaFirstLock, setDsaFirstLock] = useState(false);
   const [dsaTaskNum, setDsaTaskNum] = useState(1);
+  const [commitmentStreak, setCommitmentStreak] = useState<number | null>(null);
+  const [activeEpisodes, setActiveEpisodes] = useState<MetricsOverview["active_episodes"]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
   const [failedRetry, setFailedRetry] = useState<(() => void) | null>(null);
@@ -463,6 +467,13 @@ export default function TodayPage() {
       setPendingRecon(Array.isArray(pend.pending) ? pend.pending : []);
       setBacklogItems(Array.isArray(back.backlog) ? back.backlog : []);
       await loadDsaSettings();
+      try {
+        const m = await getMetricsOverview();
+        setCommitmentStreak(m.commitment_streak?.current ?? 0);
+        setActiveEpisodes(Array.isArray(m.active_episodes) ? m.active_episodes : []);
+      } catch {
+        /* streak chip simply stays hidden; Today remains usable */
+      }
       setSideLoadError(null);
     } catch (err) {
       setSideLoadError(errorInfo(err, "Reconciliation and backlog could not be loaded.").message);
@@ -733,6 +744,64 @@ export default function TodayPage() {
   // locked while any DSA-slug commitment today is unvalidated.
   const dsaPending = commitments.some((c) => isDsaCommitment(c) && !validated[c.id]);
   const dsaLocked = dsaFirstLock && dsaPending && !isFinished;
+
+  // Panic layer v1 (owner triggers 2026-12-30): visible streak, midnight
+  // deadline escalation, and DSA pace race to the Mar 31 placement target.
+  const istNowParts = nowTick ? istParts(nowTick) : null;
+  const istHour = istNowParts?.hour24 ?? 9;
+  const istMinute = Number(istNowParts?.minute ?? 0);
+  const minsToMidnight = Math.max(0, (23 - istHour) * 60 + (59 - istMinute) + 1);
+  const hrsLeftLabel =
+    minsToMidnight >= 60
+      ? `${Math.floor(minsToMidnight / 60)}h${minsToMidnight % 60 ? ` ${minsToMidnight % 60}m` : ""}`
+      : `${minsToMidnight}m`;
+  const panicTier: "calm" | "risk" | "danger" | "critical" | null =
+    isFinished || protectedToday || allValidated
+      ? null
+      : istHour >= 22
+        ? "critical"
+        : istHour >= 20
+          ? "danger"
+          : istHour >= 17
+            ? "risk"
+            : "calm";
+  const [raceY, raceM, raceD] = nowTick
+    ? istDateKey(nowTick).split("-").map(Number)
+    : [2026, 12, 30];
+  const raceDaysLeft = Math.max(
+    0,
+    Math.ceil((Date.UTC(2027, 2, 31) - Date.UTC(raceY, raceM - 1, raceD)) / 86400000)
+  );
+  const dsaRemaining = Math.max(0, 201 - dsaTaskNum);
+  const racePace =
+    raceDaysLeft && raceDaysLeft > 0 ? (dsaRemaining / raceDaysLeft).toFixed(1) : null;
+  const showBedNudge = !startedAt && !isFinished && !protectedToday && istHour >= 10 && istHour < 13;
+  const streakLabel = commitmentStreak ? `${commitmentStreak}-day streak` : "No streak yet";
+  const panicTitle =
+    panicTier === "critical"
+      ? `🔥 ${streakLabel} ends tonight — ${minsToMidnight} minutes left. Validate DSA now.`
+      : panicTier === "danger"
+        ? `🚨 ${streakLabel} dies at midnight — ${hrsLeftLabel} left. DSA first.`
+        : panicTier === "risk"
+          ? `⚠️ Streak at risk — ${dsaPending ? "DSA not validated yet" : "commitments pending"} · deadline in ${hrsLeftLabel}.`
+          : `🔥 ${streakLabel} · ${dsaPending ? "DSA pending today" : "finish today's commitments"}`;
+  const panicBoxCls =
+    panicTier === "critical"
+      ? "border-rose-400 bg-rose-600"
+      : panicTier === "danger"
+        ? "border-rose-300 bg-rose-50"
+        : panicTier === "risk"
+          ? "border-amber-300 bg-amber-50"
+          : "border-orange-200 bg-orange-50";
+  const panicTitleCls =
+    panicTier === "critical"
+      ? "text-white"
+      : panicTier === "danger"
+        ? "text-rose-700"
+        : panicTier === "risk"
+          ? "text-amber-800"
+          : "text-orange-700";
+  const panicSubCls = panicTier === "critical" ? "text-rose-100" : "text-slate-600";
 
   const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
   const incompleteText =
@@ -1119,11 +1188,24 @@ export default function TodayPage() {
           {/* Date / greeting / season — clock isolated in IstClock so ticks
               don't re-render this whole page. */}
           <IstClock name={profileName} />
-          <div className="mt-2 flex items-center gap-2.5">
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <span className="text-[15px] font-semibold text-slate-500">Season 01</span>
             <span className="day-pill-glow inline-flex items-center rounded-full bg-gradient-to-r from-[#2f6fed] to-[#7c4dff] px-3 py-[3px] font-display text-[12px] font-extrabold tracking-wide text-white ring-1 ring-white/60">
               Day {seasonDay}
             </span>
+            {commitmentStreak !== null ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border-2 px-2.5 py-[3px] font-display text-[12px] font-extrabold tabular-nums ${
+                  panicTier === "critical" || panicTier === "danger"
+                    ? "border-rose-300 bg-rose-50 text-rose-600"
+                    : panicTier === "risk"
+                      ? "border-amber-300 bg-amber-50 text-amber-700"
+                      : "border-orange-200 bg-orange-50 text-orange-600"
+                }`}
+              >
+                🔥 {commitmentStreak}d streak
+              </span>
+            ) : null}
           </div>
 
           <hr className="mt-6 border-t-2 border-slate-200" />
@@ -1170,6 +1252,34 @@ export default function TodayPage() {
             </div>
             {outcome ? (
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
+            ) : null}
+            {panicTier ? (
+              <div aria-live="polite" className={`mt-3 rounded-[14px] border-2 px-3.5 py-2.5 ${panicBoxCls}`}>
+                <p className={`font-display text-[13px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
+                <p className={`mt-0.5 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
+                  🏁 {raceDaysLeft} days to Mar 31 · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
+                  {commitmentStreak === 0 ? " · finish today fully to start your streak" : ""}
+                </p>
+                {showBedNudge ? (
+                  <p className={`mt-1 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
+                    🛏️ Bed ≠ desk — bath first, then sit at the desk. Sleepy? 20-min sofa nap + alarm, never the bed.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {activeEpisodes.length > 0 ? (
+              <div className="mt-2 rounded-[12px] border-2 border-rose-200 bg-[#fff5f5] px-3.5 py-2">
+                <p className="text-[12px] font-bold text-rose-700">
+                  ⚠️ Accountability{" "}
+                  {({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint recovery" } as Record<string, string>)[
+                    activeEpisodes[0].trigger_type
+                  ] ?? activeEpisodes[0].trigger_type}{" "}
+                  active
+                  {activeEpisodes[0].required_consecutive_fully_fulfilled
+                    ? ` — ${activeEpisodes[0].required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s) to clear`
+                    : ""}
+                </p>
+              </div>
             ) : null}
             {apiError ? (
               <div className="mt-3">
