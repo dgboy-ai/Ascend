@@ -31,7 +31,6 @@ import {
   pauseFocus,
   resumeFocus,
   getUserSettings,
-  patchUserSettings,
   startToday,
   submitAttempt,
   getMetricsOverview,
@@ -74,13 +73,6 @@ type CommitmentDef = {
 function isDsaCommitment(c: CommitmentDef): boolean {
   return c.campaignSlug === "dsa" || c.id === "dsa";
 }
-
-function isDsaLockedError(err: unknown): boolean {
-  return err instanceof ApiError && err.code === "dsa_first_locked";
-}
-
-const DSA_LOCKED_MESSAGE =
-  "Locked — finish DSA Mastery first. Other tasks unlock once DSA is validated.";
 
 const COMMITMENTS: CommitmentDef[] = [
   {
@@ -338,7 +330,6 @@ export default function TodayPage() {
   const [apiAssignments, setApiAssignments] = useState<TodayAssignment[]>([]);
   const [apiCovered, setApiCovered] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [dsaFirstLock, setDsaFirstLock] = useState(false);
   const [dsaTaskNum, setDsaTaskNum] = useState(1);
   const [commitmentStreak, setCommitmentStreak] = useState<number | null>(null);
   const [activeEpisodes, setActiveEpisodes] = useState<MetricsOverview["active_episodes"]>([]);
@@ -470,7 +461,6 @@ export default function TodayPage() {
   async function loadDsaSettings() {
     try {
       const s = await getUserSettings();
-      setDsaFirstLock(Boolean(s.dsa_first_lock));
       setDsaTaskNum(s.dsa_current_task_num ?? 1);
     } catch {
       // Defaults (lock off, Task 001) keep Today usable if settings fail.
@@ -621,11 +611,7 @@ export default function TodayPage() {
       setFailedRetry(null);
       await loadToday();
     } catch (err) {
-      setApiError(
-        isDsaLockedError(err)
-          ? DSA_LOCKED_MESSAGE
-          : errorInfo(err, "Could not start the focus timer.").message
-      );
+      setApiError(errorInfo(err, "Could not start the focus timer.").message);
       setFailedRetry(() => () => void beginFocus(c));
     } finally {
       setBusy(null);
@@ -646,27 +632,6 @@ export default function TodayPage() {
         errorInfo(err, paused ? "Could not resume the focus timer." : "Could not pause the focus timer.").message
       );
       setFailedRetry(() => () => void toggleFocusPause(c));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function adjustDsaTask(delta: number) {
-    if (busyRef.current || !startedAt || finishedAt) return;
-    const previous = dsaTaskNum;
-    const next = Math.min(200, Math.max(1, previous + delta));
-    if (next === previous) return;
-    setDsaTaskNum(next);
-    setBusy("dsa-task");
-    try {
-      const saved = await patchUserSettings({ dsa_current_task_num: next });
-      setDsaTaskNum(saved.dsa_current_task_num ?? next);
-      setApiError(null);
-      setFailedRetry(null);
-    } catch (err) {
-      setDsaTaskNum(previous);
-      setApiError(errorInfo(err, "Could not save the DSA task.").message);
-      setFailedRetry(() => () => void adjustDsaTask(delta));
     } finally {
       setBusy(null);
     }
@@ -759,10 +724,7 @@ export default function TodayPage() {
 
   const protectedToday = apiCovered;
 
-  // Hard DSA-first mirror of the backend gate (backend 409 is authoritative):
-  // locked while any DSA-slug commitment today is unvalidated.
   const dsaPending = commitments.some((c) => isDsaCommitment(c) && !validated[c.id]);
-  const dsaLocked = dsaFirstLock && dsaPending && !isFinished;
 
   // Panic layer v1 (owner triggers 2026-12-30): visible streak, midnight
   // deadline escalation, and DSA pace race to the Mar 31 placement target.
@@ -1004,11 +966,7 @@ export default function TodayPage() {
         router.replace("/login");
         return;
       }
-      setModalError(
-        isDsaLockedError(err)
-          ? { status: 409, kind: "domain", message: DSA_LOCKED_MESSAGE }
-          : errorInfo(err, "Validation could not be saved.")
-      );
+      setModalError(errorInfo(err, "Validation could not be saved."));
     } finally {
       setSubmittingValidation(false);
     }
@@ -1360,16 +1318,6 @@ export default function TodayPage() {
           {/* Commitments */}
           <section className="mt-8">
             <h2 className="font-display text-[19px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Daily commitments</h2>
-            {dsaLocked ? (
-              <div className="mt-3 flex items-start gap-2.5 rounded-[14px] border-2 border-[#c7dbff] bg-[#eef3ff] px-3.5 py-3">
-                <span aria-hidden className="mt-0.5 shrink-0">🔒</span>
-                <p className="text-[12.5px] font-semibold leading-relaxed text-[#2456a6]">
-                  <span className="font-extrabold text-[#102243]">DSA first is ON.</span>{" "}
-                  Finish DSA Mastery to unlock AI, Communication &amp; Career. Start with a
-                  25-minute sprint on Task {String(dsaTaskNum).padStart(3, "0")}.
-                </p>
-              </div>
-            ) : null}
             <div className="mt-4 space-y-4">
               {commitments.map((c) => {
                 const done = Boolean(validated[c.id]);
@@ -1382,11 +1330,6 @@ export default function TodayPage() {
                         : Math.max(0, Math.floor((nowTick.getTime() - Date.parse(c.focusStartedAt)) / 60000)))
                     : null;
                 const isDsa = isDsaCommitment(c);
-                const locked = dsaLocked && !isDsa;
-                // Task stepper unlocks only inside a real session: mission
-                // started and DSA focus running/paused (or already validated).
-                const dsaStepperUnlocked =
-                  isDsa && Boolean(startedAt) && !isFinished && (Boolean(c.focusStartedAt) || done);
                 const dsaTaskInfo =
                   isDsa && c.id !== "recovery" ? DSA_TASKS[dsaTaskNum] : undefined;
                 const displaySubtitle = dsaTaskInfo

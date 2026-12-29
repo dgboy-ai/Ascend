@@ -1220,25 +1220,6 @@ def start_mission(db: Session, user: models.User) -> dict:
     return today_payload(db, mission, od, season, is_protected(db, user.id, day))
 
 
-def _check_dsa_first_lock(db: Session, mission_id, campaign_slug: str,
-                          user_settings: models.UserSettings) -> None:
-    """Hard DSA-first gate: while the lock is on and any DSA assignment in
-    today's mission is unvalidated, no other task can start focus or be
-    validated/amended. If today has no DSA assignment the lock is inert."""
-    if not user_settings.dsa_first_lock or campaign_slug == DSA_SLUG:
-        return
-    dsa_pending = db.scalar(
-        select(models.MissionAssignment.id).where(
-            models.MissionAssignment.mission_id == mission_id,
-            models.MissionAssignment.campaign_slug == DSA_SLUG,
-            models.MissionAssignment.validation_state != "validated",
-        )
-    )
-    if dsa_pending is not None:
-        raise ApiError(409, "dsa_first_locked",
-                       "Complete DSA Mastery first before other tasks unlock.")
-
-
 def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
                    answers: list[bool],
                    effort_override_minutes: int | None = None) -> dict:
@@ -1260,8 +1241,6 @@ def submit_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state == "validated":
         raise ApiError(409, "already_validated", "Assignment already validated")
-    user_settings = get_settings_row(db, user.id)
-    _check_dsa_first_lock(db, mission.id, a.campaign_slug, user_settings)
     pass_count = sum(1 for x in answers if x)
     passed = pass_count >= 2
     max_num = db.scalar(select(func.max(models.ValidationAttempt.attempt_number)).where(
@@ -1318,8 +1297,6 @@ def start_focus(db: Session, user: models.User, assignment_id: uuid.UUID) -> dic
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state == "validated":
         raise ApiError(409, "already_validated", "Assignment already validated")
-    user_settings = get_settings_row(db, user.id)
-    _check_dsa_first_lock(db, mission.id, a.campaign_slug, user_settings)
     already_started = a.focus_started_at is not None
     if not already_started:
         a.focus_started_at = now_utc()
@@ -1540,7 +1517,6 @@ def amend_attempt(db: Session, user: models.User, assignment_id: uuid.UUID,
         raise ApiError(404, "assignment_not_found", "Assignment not found for today's mission")
     if a.validation_state != "validated":
         raise ApiError(409, "not_validated", "Amendments apply only to validated assignments")
-    _check_dsa_first_lock(db, mission.id, a.campaign_slug, get_settings_row(db, user.id))
     pass_count = sum(1 for x in answers if x)
     passed = pass_count >= 2
     max_num = db.scalar(select(func.max(models.ValidationAttempt.attempt_number)).where(
