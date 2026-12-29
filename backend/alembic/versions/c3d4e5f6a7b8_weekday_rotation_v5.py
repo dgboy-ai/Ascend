@@ -8,7 +8,7 @@ Adds scheduled_days (weekday bitmask, Mon=1 ... Sun=64, 127 = daily) to
 season_campaigns and applies the v5 rotation to the active season and
 Season 02 (planned): DSA/Aptitude Mon-Sat, Communication daily, AI
 continuous 90m Mon/Wed/Fri, Project Inventory (HeroRAG) Tue/Wed 90m,
-Career & Ship Thu 60m, Side Quests removed from the active season.
+Career & Ship Thu 60m, Side Quests unscheduled (mask 0) in the active season.
 Already-generated missions are snapshots and stay unchanged; the new
 rotation applies from the next generated mission. Other planned seasons
 keep their designs (mask defaults to daily; planner checkboxes edit them).
@@ -131,13 +131,17 @@ def upgrade() -> None:
                 is_compulsory=False, scheduled_days=6,
                 sort_order=(max_order or -1) + 1))
 
-        # Side Quests leaves the daily rotation (active season only).
+        # Side Quests leaves the daily rotation (active season only). The
+        # row cannot be deleted: historical mission_assignments reference
+        # it (FK). Mask 0 = never scheduled, so it never generates again.
         if status == "active":
             sq = slug_to_id.get("side-quests")
             if sq is not None:
-                bind.execute(season_campaigns.delete().where(
-                    sa.and_(season_campaigns.c.season_id == season_id,
-                            season_campaigns.c.campaign_id == sq)))
+                bind.execute(
+                    season_campaigns.update()
+                    .where(sa.and_(season_campaigns.c.season_id == season_id,
+                                   season_campaigns.c.campaign_id == sq))
+                    .values(scheduled_days=0))
 
 
 def downgrade() -> None:
