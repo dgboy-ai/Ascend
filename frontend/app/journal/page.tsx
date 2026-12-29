@@ -53,6 +53,23 @@ function speechCtor(): SpeechCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+const MicIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden
+  >
+    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <line x1="12" x2="12" y1="19" y2="22" />
+  </svg>
+);
+
 function friendlyEntryDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
@@ -474,18 +491,15 @@ export default function JournalPage() {
                   {savingEntry ? "Saving…" : "Save"}
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600">
-                  ▦ {friendlyEntryDate(entryDate)}
+              <div className="flex items-center justify-between gap-2 px-4 pt-3">
+                <span className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 text-[12px] font-bold text-slate-600">
+                  {friendlyEntryDate(entryDate)}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600">
-                  ⏱ {new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })}
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-bold text-slate-600">
+                <span className="inline-flex h-9 shrink-0 items-center rounded-full border border-slate-200 bg-white px-3">
                   <input
                     type="date"
                     aria-label="Entry date"
-                    className="bg-transparent font-bold text-slate-600 outline-none"
+                    className="bg-transparent text-[12px] font-bold text-slate-600 outline-none"
                     value={entryDate}
                     onChange={(e) => { setEntryDate(e.target.value); queueDraftSave({ id: editingId, title, body, tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean), entryDate: e.target.value }); }}
                   />
@@ -510,29 +524,33 @@ export default function JournalPage() {
                   placeholder="Write freely, or tap the mic and speak. This is only for you."
                 />
               </label>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 px-4">
-                <button type="button" aria-label="Bold selection" onClick={() => wrapSelection("**", "**")} className="min-h-[40px] rounded-[10px] px-3 font-display text-[14px] font-extrabold text-[#102243] active:bg-slate-100">B</button>
-                <button type="button" aria-label="Italic selection" onClick={() => wrapSelection("*", "*")} className="min-h-[40px] rounded-[10px] px-3 font-serif text-[14px] italic font-bold text-[#102243] active:bg-slate-100">I</button>
-                <button type="button" aria-label="Insert checklist item" onClick={insertChecklist} className="min-h-[40px] rounded-[10px] px-3 font-display text-[13px] font-extrabold text-[#102243] active:bg-slate-100">☑ List</button>
-                <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden />
+              <div className="mt-2 flex flex-nowrap items-center gap-1.5 px-4">
+                <button type="button" aria-label="Bold selection" onClick={() => wrapSelection("**", "**")} className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-display text-[14px] font-extrabold text-[#102243] active:bg-slate-100">B</button>
+                <button type="button" aria-label="Italic selection" onClick={() => wrapSelection("*", "*")} className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-slate-200 bg-white font-serif text-[14px] font-bold italic text-[#102243] active:bg-slate-100">I</button>
+                <button type="button" aria-label="Insert checklist item" onClick={insertChecklist} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-slate-200 bg-white px-2.5 font-display text-[12px] font-extrabold text-[#102243] active:bg-slate-100">☑ List</button>
+                <span className="mx-0.5 h-6 w-px shrink-0 bg-slate-200" aria-hidden />
                 <button
                   type="button"
                   aria-pressed={listening}
                   aria-label={listening ? "Stop voice dictation" : "Start voice dictation"}
                   onClick={toggleListen}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 font-display text-[12.5px] font-extrabold transition active:scale-95 ${listening ? "border-rose-300 bg-rose-50 text-rose-600" : "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]"}`}
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 font-display text-[12.5px] font-extrabold transition active:scale-95 ${listening ? "border-rose-300 bg-rose-50 text-rose-600" : "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]"}`}
                 >
-                  <span aria-hidden className={listening ? "inline-block h-2.5 w-2.5 rounded-full bg-rose-500 motion-reduce:animate-none animate-pulse" : ""}>🎤</span>
-                  {listening ? "Listening… tap to stop" : "Speak"}
+                  {listening ? (
+                    <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full bg-rose-500 animate-pulse motion-reduce:animate-none" />
+                  ) : (
+                    <MicIcon />
+                  )}
+                  {listening ? "Stop" : "Speak"}
                 </button>
-                <span className="ml-auto inline-flex rounded-full border border-slate-200 bg-white p-0.5" role="group" aria-label="Dictation language">
+                <span className="ml-auto inline-flex h-9 shrink-0 items-center rounded-full border border-slate-200 bg-white p-0.5" role="group" aria-label="Dictation language">
                   {(["en-IN", "hi-IN"] as const).map((l) => (
                     <button
                       key={l}
                       type="button"
                       aria-pressed={voiceLang === l}
                       onClick={() => setVoiceLang(l)}
-                      className={`min-h-[28px] rounded-full px-2.5 text-[11px] font-extrabold ${voiceLang === l ? "bg-[#2456e6] text-white" : "text-slate-500"}`}
+                      className={`h-full rounded-full px-2.5 text-[11px] font-extrabold ${voiceLang === l ? "bg-[#2456e6] text-white" : "text-slate-500"}`}
                     >
                       {l === "en-IN" ? "EN" : "HI"}
                     </button>
@@ -548,12 +566,12 @@ export default function JournalPage() {
               {!voiceSupported ? (
                 <p className="mx-4 mt-2 text-[12px] font-medium text-slate-400">Voice dictation needs Chrome (Android/desktop). Typing works everywhere.</p>
               ) : null}
-              <div className="mx-4 mt-3 grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className={labelCls}>Tags (comma separated)</span>
-                  <input className={inputCls} value={tagsText} onChange={(e) => { setTagsText(e.target.value); queueDraftSave({ id: editingId, title, body, tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean), entryDate }); }} placeholder="work, reflections" />
+              <div className="mx-4 mt-3 grid grid-cols-[1fr_auto] items-start gap-3">
+                <label className="block min-w-0">
+                  <span className={labelCls}>Tags</span>
+                  <input className={inputCls} aria-label="Tags (comma separated)" value={tagsText} onChange={(e) => { setTagsText(e.target.value); queueDraftSave({ id: editingId, title, body, tags: e.target.value.split(",").map((t) => t.trim()).filter(Boolean), entryDate }); }} placeholder="work, reflections" />
                 </label>
-                <label className="mt-7 flex items-center gap-2 text-[13px] font-bold text-slate-600">
+                <label className="mt-2 flex h-[50px] shrink-0 items-center gap-2 whitespace-nowrap text-[13px] font-bold text-slate-600">
                   <input type="checkbox" checked={bookmarked} onChange={(e) => setBookmarked(e.target.checked)} className="h-5 w-5 accent-[#2456e6]" />
                   Bookmark
                 </label>
