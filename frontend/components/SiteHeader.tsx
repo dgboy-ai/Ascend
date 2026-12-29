@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { getBootstrap, getNotifications, logout } from "@/lib/api";
+import { getBootstrap, getMetricsOverview, getNotifications, logout } from "@/lib/api";
 
 /*
  * Unified app bar + left sidebar drawer (design: IMG-SID-01).
@@ -118,7 +118,7 @@ export default function SiteHeader() {
   }
   const [unreadCount, setUnreadCount] = useState(0);
   const [profileName, setProfileName] = useState("Divyansh Gupta");
-  const [seasonProgress, setSeasonProgress] = useState(1 / 24);
+  const [streakCount, setStreakCount] = useState<number | null>(null);
   const [headerStale, setHeaderStale] = useState(false);
 
   // Header data from the backend: bootstrap carries profile name, season
@@ -128,11 +128,6 @@ export default function SiteHeader() {
     try {
       const boot = await getBootstrap();
       if (boot.user.display_name?.trim()) setProfileName(boot.user.display_name.trim());
-      const planned = boot.onboarding.season?.planned_eligible_days;
-      const day = boot.today?.season_day ?? boot.completed_season?.eligible_days ?? 0;
-      if (planned && day > 0) {
-        setSeasonProgress(Math.min(1, Math.max(0, day / planned)));
-      }
     } catch {
       /* keep last known header state, but mark it stale below */
       failed = true;
@@ -142,6 +137,12 @@ export default function SiteHeader() {
       setUnreadCount(notes.unread_count > 99 ? 99 : notes.unread_count);
     } catch {
       failed = true;
+    }
+    try {
+      const metrics = await getMetricsOverview();
+      setStreakCount(metrics.commitment_streak?.current ?? 0);
+    } catch {
+      /* keep last known streak; chip simply stays as-is */
     }
     setHeaderStale(failed);
   }
@@ -332,29 +333,17 @@ export default function SiteHeader() {
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <Link
-            href="/monitor"
-            aria-label="Progress (Monitor)"
-            title="Progress"
-            className="relative grid h-10 w-10 place-items-center rounded-full border-2 border-slate-200 bg-white shadow-sm active:bg-slate-50"
-          >
-            <svg viewBox="0 0 24 24" className="h-7 w-7 -rotate-90" aria-hidden>
-              <circle cx="12" cy="12" r="8" fill="none" stroke="#e2e8f0" strokeWidth="3" />
-              <circle
-                cx="12"
-                cy="12"
-                r="8"
-                fill="none"
-                stroke="#2456e6"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeDasharray={`${seasonProgress * 50.265} 50.265`}
-              />
-            </svg>
-            <svg {...svgProps} className="absolute h-[14px] w-[14px] text-slate-600" aria-hidden>
-              <path d="M7 15v-4M12 15V8M17 15v-7" />
-            </svg>
-          </Link>
+          {streakCount !== null ? (
+            <Link
+              href="/monitor"
+              aria-label={`Commitment streak ${streakCount} day${streakCount === 1 ? "" : "s"}. Open Monitor`}
+              title="Commitment streak"
+              className="inline-flex h-10 items-center gap-1 rounded-full border-2 border-orange-200 bg-orange-50 px-2.5 font-display text-[13px] font-extrabold tabular-nums text-orange-600 shadow-sm active:bg-orange-100"
+            >
+              <span aria-hidden>🔥</span>
+              {streakCount}
+            </Link>
+          ) : null}
           <Link
             href="/notifications"
             aria-label={
