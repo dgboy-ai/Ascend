@@ -604,7 +604,7 @@ export default function TodayPage() {
   }
 
   async function adjustDsaTask(delta: number) {
-    if (busyRef.current) return;
+    if (busyRef.current || !startedAt || finishedAt) return;
     const previous = dsaTaskNum;
     const next = Math.min(200, Math.max(1, previous + delta));
     if (next === previous) return;
@@ -1203,6 +1203,10 @@ export default function TodayPage() {
                     : null;
                 const isDsa = isDsaCommitment(c);
                 const locked = dsaLocked && !isDsa;
+                // Task stepper unlocks only inside a real session: mission
+                // started and DSA focus running/paused (or already validated).
+                const dsaStepperUnlocked =
+                  isDsa && Boolean(startedAt) && !isFinished && (Boolean(c.focusStartedAt) || done);
                 const underEffort =
                   done &&
                   c.effortMinutes != null &&
@@ -1239,26 +1243,24 @@ export default function TodayPage() {
                         </p>
                       ) : null}
                       {isDsa ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="text-[12px] font-bold text-slate-600">
-                            Now: Vol.{dsaTaskNum <= 100 ? 1 : 2} · Task{" "}
-                            {String(dsaTaskNum).padStart(3, "0")}
-                            {dsaTaskNum >= 200 ? " · roadmap complete" : ""}
+                        <div className="mt-1.5 flex flex-nowrap items-center gap-1.5">
+                          <span className="shrink-0 whitespace-nowrap text-[11.5px] font-bold text-slate-600">
+                            Vol.{dsaTaskNum <= 100 ? 1 : 2} · Task {String(dsaTaskNum).padStart(3, "0")}
                           </span>
                           <button
                             type="button"
                             aria-label="Previous DSA task"
-                            disabled={busyAction !== null || dsaTaskNum <= 1}
+                            disabled={busyAction !== null || !dsaStepperUnlocked || dsaTaskNum <= 1}
                             onClick={() => void adjustDsaTask(-1)}
-                            className="grid h-8 w-8 place-items-center rounded-full border-2 border-slate-300 bg-white font-display text-[14px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-slate-300 bg-white font-display text-[13px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
                           >
                             −
                           </button>
                           <button
                             type="button"
-                            disabled={busyAction !== null || dsaTaskNum >= 200}
+                            disabled={busyAction !== null || !dsaStepperUnlocked || dsaTaskNum >= 200}
                             onClick={() => void adjustDsaTask(1)}
-                            className="inline-flex h-8 items-center rounded-full border-2 border-slate-300 bg-white px-2.5 font-display text-[11.5px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
+                            className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border-2 border-slate-300 bg-white px-2 font-display text-[11px] font-extrabold text-slate-700 active:bg-slate-50 disabled:opacity-40"
                           >
                             + Next
                           </button>
