@@ -1310,11 +1310,10 @@ export default function TodayPage() {
             {activeEpisodes.length > 0 ? (
               <div className="mt-2 rounded-[12px] border-2 border-rose-200 bg-[#fff5f5] px-3.5 py-2">
                 <p className="text-[12px] font-bold text-rose-700">
-                  ⚠️ Accountability{" "}
-                  {({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint recovery" } as Record<string, string>)[
+                  ⚠️{" "}
+                  {({ warning: "Accountability: Warning active", accountability: "Accountability active", checkpoint_recovery: "Checkpoint recovery active" } as Record<string, string>)[
                     activeEpisodes[0].trigger_type
-                  ] ?? activeEpisodes[0].trigger_type}{" "}
-                  active
+                  ] ?? `Accountability: ${activeEpisodes[0].trigger_type} active`}
                   {activeEpisodes[0].required_consecutive_fully_fulfilled
                     ? ` — ${activeEpisodes[0].required_consecutive_fully_fulfilled} consecutive fully fulfilled day(s) to clear`
                     : ""}
@@ -1398,15 +1397,19 @@ export default function TodayPage() {
                       {displaySubtitle ? (
                         <p className="mt-0.5 text-[12px] font-medium leading-snug text-slate-500">{displaySubtitle}</p>
                       ) : null}
-                      {c.compulsory ? (
-                        <span className="mt-1.5 inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
-                          Compulsory
-                        </span>
-                      ) : null}
-                      {locked ? (
-                        <span className="mt-1.5 inline-block rounded-md border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-[12px] font-bold text-slate-600">
-                          🔒 Locked · DSA first
-                        </span>
+                      {c.compulsory || locked ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {c.compulsory ? (
+                            <span className="inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
+                              Compulsory
+                            </span>
+                          ) : null}
+                          {locked ? (
+                            <span className="inline-block rounded-md border border-slate-300 bg-slate-100 px-2.5 py-[3px] text-[12px] font-bold text-slate-600">
+                              🔒 Locked · DSA first
+                            </span>
+                          ) : null}
+                        </div>
                       ) : null}
                       {isDsa && !done ? (
                         <span
