@@ -332,6 +332,7 @@ export default function TodayPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [dsaTaskNum, setDsaTaskNum] = useState(1);
   const [commitmentStreak, setCommitmentStreak] = useState<number | null>(null);
+  const [showupYear, setShowupYear] = useState<MetricsOverview["showup_year"] | null>(null);
   const [activeEpisodes, setActiveEpisodes] = useState<MetricsOverview["active_episodes"]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
@@ -479,6 +480,7 @@ export default function TodayPage() {
       try {
         const m = await getMetricsOverview();
         setCommitmentStreak(m.commitment_streak?.current ?? 0);
+        setShowupYear(m.showup_year ?? null);
         setActiveEpisodes(Array.isArray(m.active_episodes) ? m.active_episodes : []);
       } catch {
         /* streak chip simply stays hidden; Today remains usable */
@@ -767,6 +769,11 @@ export default function TodayPage() {
   const isJan1 = raceY === 2027 && raceM === 1 && raceD === 1;
   const showBedNudge = !startedAt && !isFinished && !protectedToday && istHour >= 10 && istHour < 13;
   const streakLabel = commitmentStreak ? `${commitmentStreak}-day streak` : "No streak yet";
+  // Count-up year tracker: +1 today as soon as anything is validated today,
+  // even before metrics reload (backend counts it on next load).
+  const showupDisplayCount = showupYear
+    ? showupYear.count + (validatedCount > 0 && showupYear.last_date !== todayDate ? 1 : 0)
+    : null;
   const panicTitle =
     panicTier === "critical"
       ? `🔥 ${streakLabel} ends at midnight — validate DSA by 23:00 or accept the loss and sleep.`
@@ -1195,6 +1202,14 @@ export default function TodayPage() {
                 }`}
               >
                 🔥 {commitmentStreak}d streak{protectedToday ? " · paused" : ""}
+              </span>
+            ) : null}
+            {showupYear && showupDisplayCount !== null ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border-2 border-[#c7dbfc] bg-[#e8f0fe] px-2.5 py-[3px] font-display text-[12px] font-extrabold tabular-nums text-[#2456e6]"
+                title="Days this year with at least one task done. Never resets — missed days just don't add."
+              >
+                📅 {showupYear.year}: {showupDisplayCount}/{showupYear.goal} shown up
               </span>
             ) : null}
           </div>

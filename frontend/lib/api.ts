@@ -466,6 +466,7 @@ export type MetricsOverview = {
   pending_reconciliations: number;
   active_episodes: { id: string; trigger_type: string; required_consecutive_fully_fulfilled: number | null }[];
   confirmed_avoidable_dates: string[];
+  showup_year: { year: number; count: number; goal: number; last_date: string | null };
 };
 
 export type MissionHistoryItem = {

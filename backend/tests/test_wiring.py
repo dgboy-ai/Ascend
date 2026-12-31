@@ -71,6 +71,15 @@ def test_streaks_across_two_fully_fulfilled_days(client):
     assert body["commitment_streak"]["current"] == 2
     assert body["communication_streak"]["current"] == 2
     assert body["season_day"] == 2
+    # Count-up year tracker: validated days inside the current calendar year
+    # (on Jan 1 the moved-to-yesterday day falls in the prior year, count = 1).
+    from app.services import today_ist as _today_ist
+
+    _t = _today_ist()
+    _expected = sum(1 for d in (_t - timedelta(days=1), _t) if d.year == _t.year)
+    assert body["showup_year"]["count"] == _expected
+    assert body["showup_year"]["goal"] in (365, 366)
+    assert body["showup_year"]["last_date"] == _today_ist().isoformat()
 
     history = client.get("/history/missions").json()["missions"]
     assert len(history) == 2

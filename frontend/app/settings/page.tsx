@@ -328,7 +328,6 @@ export default function SettingsPage() {
               ["notify_unstarted", "Unstarted-mission reminder", "Once a day if today’s mission hasn’t started."],
               ["notify_unfinished", "Unfinished-mission reminder", "Once a day if a started mission is still open."],
               ["notify_next_day", "Next-day reminder", "A heads-up before the next operational day."],
-              ["dsa_first_lock", "DSA First lock", "Lock AI Engineering, Communication & Career & Ship on Today until DSA Mastery is validated."],
             ] as const
           ).map(([key, label, hint]) => (
             <label key={key} className="flex items-center gap-3 rounded-[14px] border-2 border-slate-100 bg-slate-50/70 px-3.5 py-3">

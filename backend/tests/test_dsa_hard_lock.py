@@ -1,5 +1,7 @@
-"""Hard-mode DSA forcing (owner decision): DSA-first lock (real slug "dsa"),
-focus pause/resume accounting, effort override, manual DSA task tracker."""
+"""DSA forcing without a hard lock (owner decision 2026-12-31, replacing the
+DSA-first lock): other tasks stay open before DSA is validated (the old
+dsa_first_lock setting is dormant), focus pause/resume accounting, effort
+override, manual DSA task tracker."""
 import uuid
 from datetime import timedelta
 
@@ -75,22 +77,21 @@ def today_by_slug(client):
     return {a["campaign_slug"]: a for a in client.get("/today").json()["assignments"]}
 
 
-def test_hard_lock_blocks_other_tasks_until_dsa_validated(client):
+def test_other_tasks_open_before_dsa_even_with_old_lock_setting(client):
     register(client)
+    # The old setting is dormant: accepted for back-compat, but no longer gates.
     patched = client.patch("/settings", json={"dsa_first_lock": True,
                                                 "dsa_current_task_num": 7}, headers=MUT)
     assert patched.status_code == 200, patched.text
     assert patched.json()["dsa_first_lock"] is True
     by_slug = start_today(client)
 
-    locked_focus = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/focus-start", headers=MUT)
-    assert locked_focus.status_code == 409, locked_focus.text
-    assert "dsa_first_locked" in locked_focus.text
+    ai_focus = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/focus-start", headers=MUT)
+    assert ai_focus.status_code == 200, ai_focus.text
 
-    locked_ai = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/validation-attempts",
-                            json={"answers": [True, True, True]}, headers=MUT)
-    assert locked_ai.status_code == 409, locked_ai.text
-    assert "dsa_first_locked" in locked_ai.text
+    ai = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/validation-attempts",
+                     json={"answers": [True, True, True]}, headers=MUT)
+    assert ai.status_code == 201, ai.text
 
     dsa = client.post(f"/today/campaigns/{by_slug['dsa']}/validation-attempts",
                       json={"answers": [True, True, True]}, headers=MUT)
@@ -98,10 +99,6 @@ def test_hard_lock_blocks_other_tasks_until_dsa_validated(client):
 
     # Tracker is manual: validation must not auto-advance it.
     assert client.get("/settings").json()["dsa_current_task_num"] == 7
-
-    ai = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/validation-attempts",
-                     json={"answers": [True, True, True]}, headers=MUT)
-    assert ai.status_code == 201, ai.text
 
 
 def test_lock_off_by_default_allows_any_order(client):
@@ -206,7 +203,7 @@ def test_amend_keeps_recorded_effort_and_fail_clears_focus(client):
     assert mine["focus_accumulated_seconds"] == 0
 
 
-def test_amend_of_other_task_blocked_while_dsa_pending(client):
+def test_amend_of_other_task_allowed_while_dsa_pending(client):
     register(client)
     assert client.patch("/settings", json={"dsa_first_lock": True}, headers=MUT).status_code == 200
     by_slug = start_today(client)
@@ -214,15 +211,14 @@ def test_amend_of_other_task_blocked_while_dsa_pending(client):
                        json={"answers": [True, True, True]}, headers=MUT).status_code == 201
     assert client.post(f"/today/campaigns/{by_slug['ai-engineering']}/validation-attempts",
                        json={"answers": [True, True, True]}, headers=MUT).status_code == 201
-    # Amend DSA to a fail: DSA is pending again, so amending AI locks too.
+    # Amend DSA to a fail: DSA is pending again, but AI amendments stay open.
     assert client.post(f"/today/campaigns/{by_slug['dsa']}/amendments",
                        json={"answers": [False, False, False], "reason": "in error"},
                        headers=MUT).status_code == 201
-    blocked = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/amendments",
+    amended = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/amendments",
                           json={"answers": [True, True, True], "reason": "correction"},
                           headers=MUT)
-    assert blocked.status_code == 409, blocked.text
-    assert "dsa_first_locked" in blocked.text
+    assert amended.status_code == 201, amended.text
 
 
 def test_tracker_bounds_are_validated(client):

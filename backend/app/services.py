@@ -1568,14 +1568,36 @@ def _streak_walk(eligible: list[date], predicate, today: date,
     return {"current": current, "last_date": last_date.isoformat() if last_date else None}
 
 
+def _showup_year(db: Session, user_id: uuid.UUID, today: date) -> dict:
+    """Count-up year tracker (owner decision 2027-01-01): distinct days in the
+    current calendar year with at least one validated assignment. Never resets;
+    a missed/holiday day simply does not increment."""
+    leap = today.year % 4 == 0 and (today.year % 100 != 0 or today.year % 400 == 0)
+    goal = 366 if leap else 365
+    rows = db.execute(
+        select(models.OperationalDay.operational_date)
+        .join(models.Mission, models.Mission.operational_day_id == models.OperationalDay.id)
+        .join(models.MissionAssignment, models.MissionAssignment.mission_id == models.Mission.id)
+        .where(models.Mission.user_id == user_id,
+               models.OperationalDay.operational_date >= date(today.year, 1, 1),
+               models.OperationalDay.operational_date <= today,
+               models.MissionAssignment.validation_state == "validated")
+    ).all()
+    days = {d for (d,) in rows}
+    return {"year": today.year, "count": len(days), "goal": goal,
+            "last_date": max(days).isoformat() if days else None}
+
+
 def metrics_overview(db: Session, user: models.User) -> dict:
     today = today_ist()
     materialize_season_lifecycle(db, user, today)
+    showup = _showup_year(db, user.id, today)
     season = get_active_season(db, user.id) or latest_completed_season(db, user.id)
     if season is None or season.activation_date is None:
         return {"season": None, "season_day": 0, "commitment_streak": {"current": 0, "last_date": None},
                 "communication_streak": {"current": 0, "last_date": None},
-                "pending_reconciliations": 0, "active_episodes": []}
+                "pending_reconciliations": 0, "active_episodes": [],
+                "showup_year": showup}
     end = season.completion_date or season_effective_end(db, season) or today
     window_end = min(today, end) if season.status == "completed" else today
     eligible = _eligible_dates(db, user.id, season.activation_date, window_end) \
@@ -1616,6 +1638,7 @@ def metrics_overview(db: Session, user: models.User) -> dict:
         "pending_reconciliations": status["pending_reconciliations"],
         "active_episodes": status["active_episodes"],
         "confirmed_avoidable_dates": status["confirmed_avoidable_dates"],
+        "showup_year": showup,
     }
 
 
