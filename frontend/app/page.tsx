@@ -239,7 +239,7 @@ function formatElapsed(totalMinutes: number) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 function formatPercent(validated: number, assigned: number) {
-  if (assigned === 0) return "—";
+  if (assigned === 0) return "0%";
   const v = (validated / assigned) * 100;
   const rounded = Math.round(v * 10) / 10;
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
@@ -788,14 +788,14 @@ export default function TodayPage() {
     : null;
   const panicTitle =
     panicTier === "critical"
-      ? `🔥 ${streakLabel} ends at midnight — validate DSA by 23:00 or accept the loss and sleep.`
+      ? `🔥 ${streakLabel} ends at midnight. Validate DSA by 23:00, or accept the loss and sleep.`
       : panicTier === "danger"
-        ? `🚨 ${streakLabel} dies at midnight — ${hrsLeftLabel} left. DSA first.`
+        ? `🚨 ${streakLabel} dies at midnight. ${hrsLeftLabel} left. DSA first.`
         : panicTier === "risk"
-          ? `⚠️ Streak at risk — ${dsaPending ? "DSA not validated yet" : "commitments pending"} · deadline in ${hrsLeftLabel}.`
+          ? `⚠️ Streak at risk. ${dsaPending ? "DSA not validated yet." : "Commitments pending."} Deadline in ${hrsLeftLabel}.`
           : isJan1
-            ? `🎉 Day 1 of 90 — placement sprint begins · ${streakLabel}`
-            : `🔥 ${streakLabel} · ${dsaPending ? "DSA pending today" : "finish today's commitments"}`;
+            ? `🎉 Placement sprint begins today. ${streakLabel}.`
+            : `🔥 ${streakLabel}. ${dsaPending ? "DSA pending today." : "Finish today's commitments."}`;
   const panicBoxCls =
     panicTier === "critical"
       ? "border-rose-400 bg-rose-600"
@@ -992,7 +992,7 @@ export default function TodayPage() {
           status: 0,
           kind: "validation",
           message:
-            "Actual study time must be whole minutes between 0 and 1440 — or leave it blank to use the timer.",
+            "Actual study time must be whole minutes between 0 and 1440, or leave it blank to use the timer.",
         });
         return;
       }
@@ -1198,7 +1198,7 @@ export default function TodayPage() {
             </p>
             <p className="mt-6 rounded-[16px] border-2 border-[#c7dbff] bg-[#eef3ff] px-4 py-3 text-[13px] font-semibold leading-relaxed text-[#2456e6]">
               Your next season is drafted from this plan. Review and edit it, then
-              accept to begin — exactly like Season 01.
+              accept to begin, exactly like Season 01.
             </p>
             <button
               type="button"
@@ -1229,9 +1229,9 @@ export default function TodayPage() {
                 <p className="mt-0.5 text-[12.5px] font-medium leading-[1.45] text-slate-500">
                   Excused today.
                   {isFinished
-                    ? "Today’s mission is finished — protection stays on record."
+                    ? "Today’s mission is finished. Protection stays on record."
                     : startedAt
-                      ? "Excused today — you may continue voluntarily."
+                      ? "Excused today. You may continue voluntarily."
                       : <>No mandatory mission today. Voluntary learning can go in your{" "}
                         <a href="/journal" className="font-bold text-[#2456e6] underline underline-offset-2">Journal</a>.
                       </>}
@@ -1259,14 +1259,6 @@ export default function TodayPage() {
                 }`}
               >
                 🔥 {commitmentStreak}d streak{protectedToday ? " · paused" : ""}
-              </span>
-            ) : null}
-            {showupYear && showupDisplayCount !== null ? (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border-2 border-[#c7dbfc] bg-[#e8f0fe] px-2.5 py-[3px] font-display text-[12px] font-extrabold tabular-nums text-[#2456e6]"
-                title="Days this year with at least one task done. Never resets — missed days just don't add."
-              >
-                📅 {showupYear.year}: {showupDisplayCount}/{showupYear.goal} shown up
               </span>
             ) : null}
           </div>
@@ -1317,47 +1309,46 @@ export default function TodayPage() {
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
             ) : null}
             {panicTier ? (
-              <div aria-live="polite" className={`mt-3 rounded-[14px] border-2 px-3.5 py-2.5 ${panicBoxCls}`}>
-                <p className={`font-display text-[13px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
-                <p className={`mt-0.5 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
+              <div aria-live="polite" className={`mt-4 rounded-[16px] border-2 px-4 py-3.5 ${panicBoxCls}`}>
+                <p className={`font-display text-[14px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
+                <p className={`mt-1 text-[12.5px] font-semibold leading-relaxed ${panicSubCls}`}>
                   🏁 {raceDaysLeft} days to Mar 31 ({raceDsaDays} DSA days) · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
                   {commitmentStreak === 0 ? " · finish today fully to start your streak" : ""}
                 </p>
                 {showBedNudge ? (
                   <p className={`mt-1 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
-                    🛏️ Bed ≠ desk — bath first, then sit at the desk. Sleepy? 20-min sofa nap + alarm, never the bed.
+                    🛏️ Bed is for sleep, desk is for work. Bath first, then sit at the desk. Sleepy? 20-min sofa nap plus alarm, never the bed.
                   </p>
                 ) : null}
               </div>
             ) : null}
             {showupYear ? (
-              <div className="mt-3 rounded-[14px] border-2 border-violet-200 bg-violet-50 px-3.5 py-3">
-                <p className="font-display text-[13px] font-extrabold text-violet-800">
+              <div className="mt-4 rounded-[16px] border-2 border-violet-200 bg-violet-50 px-4 py-3.5">
+                <p className="font-display text-[14px] font-extrabold text-violet-800">
                   🎆 {showupYear.year} Resolution
                 </p>
-                <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-slate-700">
+                <p className="mt-1.5 text-[13.5px] font-semibold leading-relaxed text-slate-700">
                   {resolutionText.trim() ? (
                     resolutionText
                   ) : (
                     <span className="italic text-slate-500">
-                      Not written yet — add it in Settings. One honest line is enough.
+                      Not written yet. Add it in Settings. One honest line is enough.
                     </span>
                   )}
                 </p>
-                <p className="mt-1 text-[11.5px] font-semibold text-slate-500">
-                  📅 {showupDisplayCount}/{showupYear.goal} shown up · 🏁 {raceDaysLeft}d to Mar 31 ·{" "}
-                  {dsaRemaining} DSA tasks left
+                <p className="mt-1.5 text-[12.5px] font-semibold text-slate-500">
+                  📅 {showupDisplayCount} of {showupYear.goal} days shown up this year
                 </p>
               </div>
             ) : null}
             {commit45 && commit45DayNum !== null && commit45DayNum >= 1 && commit45DayNum <= 45 ? (
-              <div className="mt-3 rounded-[14px] border-2 border-orange-200 bg-orange-50 px-3.5 py-3">
+              <div className="mt-4 rounded-[16px] border-2 border-orange-200 bg-orange-50 px-4 py-3.5">
                 <div className="flex items-center justify-between">
-                  <p className="font-display text-[13px] font-extrabold text-orange-800">
-                    🏃 Commit45 — Day {commit45DayNum} of 45
+                  <p className="font-display text-[14px] font-extrabold text-orange-800">
+                    🏃 Commit45 · Day {commit45DayNum} of 45
                   </p>
-                  <span className="font-display text-[12px] font-extrabold tabular-nums text-orange-700">
-                    {commit45.total_done}/180 done
+                  <span className="font-display text-[12.5px] font-extrabold tabular-nums text-orange-700">
+                    {commit45.total_done} of 180 done
                   </span>
                 </div>
                 {(
@@ -1366,19 +1357,19 @@ export default function TodayPage() {
                     ["learned", "↺ Learned (video + rewrite)", commit45Learned],
                   ] as const
                 ).map(([kind, label, value]) => (
-                  <div key={kind} className="mt-2 flex items-center justify-between">
-                    <span className="text-[12.5px] font-bold text-slate-700">{label}</span>
+                  <div key={kind} className="mt-2.5 flex items-center justify-between">
+                    <span className="text-[13.5px] font-bold text-slate-700">{label}</span>
                     <span className="flex items-center gap-2">
                       <button
                         type="button"
                         aria-label={`One less ${label}`}
                         disabled={commit45Busy || value <= 0}
                         onClick={() => void adjustCommit45(kind, -1)}
-                        className="grid h-8 w-8 place-items-center rounded-lg border-2 border-orange-300 bg-white font-display text-[15px] font-extrabold text-orange-700 disabled:opacity-40"
+                        className="grid h-10 w-10 place-items-center rounded-xl border-2 border-orange-300 bg-white font-display text-[17px] font-extrabold text-orange-700 disabled:opacity-40"
                       >
                         −
                       </button>
-                      <span className="w-6 text-center font-display text-[14px] font-extrabold tabular-nums text-[#102243]">
+                      <span className="w-7 text-center font-display text-[15px] font-extrabold tabular-nums text-[#102243]">
                         {value}
                       </span>
                       <button
@@ -1386,27 +1377,27 @@ export default function TodayPage() {
                         aria-label={`One more ${label}`}
                         disabled={commit45Busy || commit45Self + commit45Learned >= 4}
                         onClick={() => void adjustCommit45(kind, 1)}
-                        className="grid h-8 w-8 place-items-center rounded-lg border-2 border-orange-300 bg-white font-display text-[15px] font-extrabold text-orange-700 disabled:opacity-40"
+                        className="grid h-10 w-10 place-items-center rounded-xl border-2 border-orange-300 bg-white font-display text-[17px] font-extrabold text-orange-700 disabled:opacity-40"
                       >
                         +
                       </button>
                     </span>
                   </div>
                 ))}
-                <p className="mt-2 text-[11px] font-medium text-slate-500">
-                  Tick after solving on TUF — 4 problems unlock daily. ↺ counts only if you re-wrote it blank.
+                <p className="mt-2.5 text-[12px] font-medium leading-relaxed text-slate-500">
+                  Tick after solving on TUF. 4 problems unlock daily. ↺ counts only if you rewrote it blank.
                 </p>
               </div>
             ) : null}
             {fakeSafeDsa && !isFinished ? (
-              <div className="mt-2 rounded-[12px] border-2 border-amber-200 bg-[#fff9ec] px-3.5 py-2">
-                <p className="text-[12px] font-bold text-amber-800">
-                  ⚠️ DSA validated on {fakeSafeDsa.effortMinutes}m focus — sprint minimum is 25m. The streak counts it; you know it was light.
+              <div className="mt-4 rounded-[14px] border-2 border-amber-200 bg-[#fff9ec] px-4 py-3">
+                <p className="text-[12.5px] font-bold leading-relaxed text-amber-800">
+                  ⚠️ DSA validated on {fakeSafeDsa.effortMinutes}m focus. Sprint minimum is 25m. The streak counts it, but you know it was light.
                 </p>
               </div>
             ) : null}
             {activeEpisodes.length > 0 ? (
-              <div className="mt-2 space-y-1 rounded-[12px] border-2 border-rose-200 bg-[#fff5f5] px-3.5 py-2">
+              <div className="mt-4 space-y-1.5 rounded-[14px] border-2 border-rose-200 bg-[#fff5f5] px-4 py-3">
                 {activeEpisodes.map((ep) => {
                   const label =
                     ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
@@ -1416,8 +1407,8 @@ export default function TodayPage() {
                   const progress = Math.min(commitmentStreak ?? 0, req);
                   const remaining = Math.max(0, req - progress);
                   return (
-                    <p key={ep.id} className="text-[12px] font-bold leading-snug text-rose-700">
-                      ⚠️ {label}: {progress} of {req} clean day{req === 1 ? "" : "s"} done —{" "}
+                    <p key={ep.id} className="text-[12.5px] font-bold leading-snug text-rose-700">
+                      ⚠️ {label}: {progress} of {req} clean day{req === 1 ? "" : "s"} done.{" "}
                       {remaining === 0
                         ? "done!"
                         : remaining === 1
@@ -1513,7 +1504,7 @@ export default function TodayPage() {
                           }`}
                         >
                           {focusMins != null && focusMins >= 25
-                            ? "✓ 25m sprint done — keep going"
+                            ? "✓ 25m sprint done. Keep going"
                             : "🎯 First: 25m sprint"}
                         </span>
                       ) : null}
@@ -1597,7 +1588,7 @@ export default function TodayPage() {
                 <ErrorStateSection
                   info={{ status: 0, kind: "http", message: sideLoadError }}
                   title="Some panels couldn’t load"
-                  body="Reconciliation and backlog couldn’t be loaded. Your mission above is unaffected — retry to load them."
+                  body="Reconciliation and backlog couldn’t be loaded. Your mission above is unaffected. Retry to load them."
                   onRetry={() => void loadSideData()}
                 />
               </div>
@@ -1606,7 +1597,7 @@ export default function TodayPage() {
             {pendingRecon.length > 0 ? (
               <section aria-label="Reconciliation needed" className="mt-5 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
                 <h3 className="font-display text-[16px] font-extrabold text-amber-900">
-                  Yesterday wasn’t finished — what happened?
+                  Yesterday wasn’t finished. What happened?
                 </h3>
                 <p className="mt-1 text-[12.5px] font-medium leading-relaxed text-amber-800">
                   A past day is still open, so Start stays blocked until you say what
@@ -1625,7 +1616,7 @@ export default function TodayPage() {
                           aria-label={`What happened for ${a.campaign_title}`}
                         >
                           <option value="missed">I skipped it</option>
-                          <option value="unrecorded">I did it — didn’t log it</option>
+                          <option value="unrecorded">I did it, didn’t log it</option>
                           <option value="excused">Life / emergency</option>
                         </select>
                       </label>
@@ -1647,7 +1638,7 @@ export default function TodayPage() {
               <section aria-label="Recovery deferral" className="mt-5 rounded-[18px] border-2 border-[#d7c6ff] bg-[#f5f0ff] px-4 py-3.5">
                 <p className="text-[13px] font-semibold leading-relaxed text-slate-600">
                   <span className="font-display font-extrabold text-[#102243]">Recovery pending:</span> {backlogItems[0].campaign_title}
-                  {" "}attaches to today’s mission at Start — only the oldest attaches each day.{" "}
+                  {" "}attaches to today’s mission at Start. Only the oldest attaches each day.{" "}
                   {backlogItems.length > 1 ? (
                     <>
                       {backlogItems.length} in queue · next:{" "}
@@ -1724,7 +1715,7 @@ export default function TodayPage() {
                 <div className="mt-6 rounded-2xl border-2 border-[#f5d78f] bg-[#fff8ea] px-4 py-4 text-center shadow-[0_4px_14px_rgba(217,164,65,0.18)]">
                   <p className="text-[16px] font-extrabold text-[#0b1b3a]">🔥 Keep going, hero!</p>
                   <p className="mt-1 text-[13px] text-slate-500">
-                    Started {startedAt ? istTimeLabel(new Date(startedAt)) : "—"} · Elapsed <ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} />
+                    Started {startedAt ? istTimeLabel(new Date(startedAt)) : "not started"} · Elapsed <ElapsedLabel startedAt={startedAt} finishedAt={finishedAt} />
                   </p>
                 </div>
                 <button
@@ -1794,7 +1785,7 @@ export default function TodayPage() {
                     value={effortOverride}
                     onChange={(e) => setEffortOverride(e.target.value)}
                     inputMode="numeric"
-                    placeholder="Minutes — leave blank to use the timer"
+                    placeholder="Minutes. Leave blank to use the timer"
                   />
                   <span className="mt-1 block text-[11.5px] font-medium leading-relaxed text-slate-500">
                     Took a break without pausing? Enter the minutes you really studied.
@@ -1841,7 +1832,7 @@ export default function TodayPage() {
                     <div>
                       <p className="font-extrabold text-[#137547]">Validated</p>
                       <p className="mt-0.5 text-[13px] text-slate-600">
-                        {result.yesCount} out of 3 Yes — commitment complete.
+                        {result.yesCount} out of 3 Yes. Commitment complete.
                       </p>
                     </div>
                   </div>
@@ -2020,13 +2011,13 @@ export default function TodayPage() {
 
               {finishSavedOffline ? (
                 <p className="mt-3 rounded-lg border-2 border-[#f2c879] bg-[#fff9ec] px-3 py-2.5 text-[12px] font-semibold leading-[1.45] text-amber-800">
-                  Mission saved and finished on the server — this report is shown from
+                  Mission saved and finished on the server. This report is shown from
                   this device because the page couldn’t reload. Everything will match
                   exactly after a refresh.
                 </p>
               ) : null}
               <dl className="mt-2.5 space-y-1 text-[12.5px] text-slate-500">
-                <div className="flex justify-between"><dt>Started</dt><dd className="font-bold tabular-nums text-[#102243]">{startedAt ? istTimeLabel(new Date(startedAt)) : "—"}</dd></div>
+                <div className="flex justify-between"><dt>Started</dt><dd className="font-bold tabular-nums text-[#102243]">{startedAt ? istTimeLabel(new Date(startedAt)) : "Not started"}</dd></div>
                 <div className="flex justify-between"><dt>Finished</dt><dd className="font-bold tabular-nums text-[#102243]">{istTimeLabel(new Date(finishedAt))}</dd></div>
                 <div className="flex justify-between"><dt>Extra work</dt><dd className="font-bold text-[#102243]">{extraWork === "not-indicated" ? "Not indicated" : extraWork === "yes" ? "Yes" : "No"}</dd></div>
               </dl>
@@ -2060,7 +2051,7 @@ export default function TodayPage() {
               </ul>
 
               <p className="mt-2.5 rounded-lg bg-[#eef2f7] px-2.5 py-2 text-[11px] leading-[1.4] text-slate-600">
-                <span className="font-bold text-[#102243]">Time taken</span> = clock time, start to finish — not study time.
+                <span className="font-bold text-[#102243]">Time taken</span> is clock time, start to finish. It is not study time.
               </p>
               <button type="button" onClick={requestCloseTop} className="mt-2.5 h-10 w-full rounded-xl bg-gradient-to-r from-[#2456e6] to-[#4f7cff] font-display text-[14px] font-extrabold text-white shadow-[0_8px_20px_rgba(36,86,230,0.35)] active:bg-[#1e47c4]">
                 Done
