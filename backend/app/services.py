@@ -1384,6 +1384,25 @@ def _mission_outcome(assigns: list[models.MissionAssignment]) -> str:
     return "partially_fulfilled"
 
 
+def notify_event(db: Session, user_id: uuid.UUID, day: date, kind: str,
+                 title: str, body: str) -> models.Notification | None:
+    """Immediate (already-delivered) in-app event notice, deduped per day+kind.
+    Used for real events: fully-fulfilled finish, protection activation."""
+    existing = db.scalar(select(models.Notification).where(
+        models.Notification.user_id == user_id,
+        models.Notification.operational_date == day,
+        models.Notification.kind == kind))
+    if existing is not None:
+        return None
+    now = now_utc()
+    note = models.Notification(
+        user_id=user_id, operational_date=day, kind=kind, state="delivered",
+        title=title, body=body, payload={}, scheduled_for=now, delivered_at=now)
+    db.add(note)
+    db.flush()
+    return note
+
+
 def finish_mission(db: Session, user: models.User, extra_work_status: str,
                    incomplete_confirmed: bool) -> dict:
     mission, od, season, day = ensure_today(db, user)
@@ -1491,6 +1510,9 @@ def finish_mission(db: Session, user: models.User, extra_work_status: str,
     db.flush()
     if outcome == "fully_fulfilled":
         evaluate_restoration(db, user.id, od.operational_date)
+        notify_event(db, user.id, od.operational_date, "day_fully_fulfilled",
+                     "🎉 Day fully fulfilled",
+                     f"All {len(assigns)} commitments validated — show-up count +1 today.")
     return {"report_id": str(report.id), "outcome": outcome,
             "already_finished": False, "report": report_payload}
 
@@ -1953,6 +1975,8 @@ def activate_protection(db: Session, user: models.User, category: str,
     db.add(models.ProtectionCoveredDate(
         protection_interval_id=interval.id, user_id=user.id, covered_date=day))
     db.flush()
+    notify_event(db, user.id, day, "protection_active", "⛨ Protected today",
+                 f"{day.isoformat()} is covered ({category}) — mission paused, streak safe.")
     return protection_payload(db, interval)
 
 
@@ -1992,6 +2016,8 @@ def renew_protection(db: Session, user: models.User, category: str | None,
     current.deactivated_by = "renewal"
     current.superseded_by_id = interval.id
     db.flush()
+    notify_event(db, user.id, new_date, "protection_active", "⛨ Protection extended",
+                 f"{new_date.isoformat()} is covered — mission paused, streak safe.")
     return protection_payload(db, interval)
 
 

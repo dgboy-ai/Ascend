@@ -3,8 +3,12 @@
 Responsibilities (docs/RULEBOOK.md TIME-*/PROT-*/NOTIF-*):
 - materialise today's operational day/mission for each user;
 - expire protection intervals at the next IST midnight (PROT rules);
-- schedule at most one unstarted and one unfinished reminder per IST date,
-  suppressing times inside quiet hours;
+- schedule per IST date (settings-gated): 09:00 unstarted + 17:00 DSA-pending
+  (notify_unstarted), 20:00 unfinished + 21:45 streak-risk (notify_unfinished),
+  21:00 next-day heads-up for tomorrow (notify_next_day); suppressing times
+  inside quiet hours. Copy is generated live at delivery time. The API also
+  runs this on app open (lazy tick in main.py) because prod has no worker
+  service — the standalone worker loop remains for optional deployment;
 - deliver due notifications through a pluggable deliver function. The default
   delivery marks in-app notifications delivered and logs; external push
   (FCM/Web Push) is a follow-up slice behind the same function.
@@ -28,7 +32,10 @@ from .config import get_settings
 from .services import IST
 
 UNSTARTED_REMINDER_TIME = time(9, 0)
+DSA_PENDING_REMINDER_TIME = time(17, 0)
 UNFINISHED_REMINDER_TIME = time(20, 0)
+NEXT_DAY_REMINDER_TIME = time(21, 0)
+STREAK_RISK_REMINDER_TIME = time(21, 45)  # before default quiet hours (22:00)
 
 
 def _in_quiet_hours(moment_ist: datetime, quiet_start: str, quiet_end: str) -> bool:
@@ -72,16 +79,27 @@ def materialize_user_day(db: Session, user: models.User, day) -> None:
         return  # season accepted but start date is still future
     services.ensure_today(db, user, now=services._ist_midnight_utc(day) + timedelta(hours=1))
     settings_row = services.get_settings_row(db, user.id)
-    start = datetime.combine(day, UNSTARTED_REMINDER_TIME, tzinfo=IST)
-    finish = datetime.combine(day, UNFINISHED_REMINDER_TIME, tzinfo=IST)
+    quiet = (settings_row.quiet_start, settings_row.quiet_end)
     if settings_row.notify_unstarted:
         _schedule(db, user.id, day, "unstarted_reminder",
                   "Today hasn't started", "Start today's mission when you're ready.",
-                  start, settings_row.quiet_start, settings_row.quiet_end)
+                  datetime.combine(day, UNSTARTED_REMINDER_TIME, tzinfo=IST), *quiet)
+        _schedule(db, user.id, day, "dsa_pending_reminder",
+                  "🎯 DSA still pending", "DSA Mastery is not validated yet.",
+                  datetime.combine(day, DSA_PENDING_REMINDER_TIME, tzinfo=IST), *quiet)
     if settings_row.notify_unfinished:
         _schedule(db, user.id, day, "unfinished_reminder",
                   "Mission still in progress", "Finish today's mission before the day ends.",
-                  finish, settings_row.quiet_start, settings_row.quiet_end)
+                  datetime.combine(day, UNFINISHED_REMINDER_TIME, tzinfo=IST), *quiet)
+        _schedule(db, user.id, day, "streak_risk_reminder",
+                  "🔥 Streak dies at midnight", "Validate DSA by 23:00 or sleep.",
+                  datetime.combine(day, STREAK_RISK_REMINDER_TIME, tzinfo=IST), *quiet)
+    if settings_row.notify_next_day:
+        # Heads-up tonight about tomorrow (operational_date = tomorrow).
+        _schedule(db, user.id, day + timedelta(days=1), "next_day_reminder",
+                  "Tomorrow's mission unlocks at midnight",
+                  "DSA sprint first thing tomorrow. Sleep on time tonight.",
+                  datetime.combine(day, NEXT_DAY_REMINDER_TIME, tzinfo=IST), *quiet)
 
 
 def _mission_for_date(db: Session, user_id, day) -> models.Mission | None:
@@ -92,26 +110,86 @@ def _mission_for_date(db: Session, user_id, day) -> models.Mission | None:
                models.OperationalDay.operational_date == day))
 
 
+def _assignments_of(db: Session, mission) -> list:
+    if mission is None:
+        return []
+    return db.scalars(select(models.MissionAssignment).where(
+        models.MissionAssignment.mission_id == mission.id)).all()
+
+
+def _is_relevant(note, mission, assigns) -> bool:
+    """Delivery-time relevance from live mission state (not schedule-time
+    guesses): a reminder whose moment has passed only lands if still true."""
+    if note.kind == "next_day_reminder":
+        return True
+    if mission is None or mission.covered_by_protection:
+        return False
+    remaining = [a for a in assigns if a.validation_state != "validated"]
+    if note.kind == "unstarted_reminder":
+        return mission.state == "unstarted"
+    if note.kind == "dsa_pending_reminder":
+        return (mission.state != "finished"
+                and any(a.campaign_slug == services.DSA_SLUG for a in remaining))
+    if note.kind == "unfinished_reminder":
+        return mission.state == "in_progress"
+    if note.kind == "streak_risk_reminder":
+        return mission.state == "in_progress" and len(remaining) > 0
+    return True  # unknown/future kinds pass through
+
+
+def _live_copy(db: Session, note, mission, assigns):
+    """Real, contextual title/body from the mission as it stands at delivery
+    (remaining tasks, DSA task number) — replaces schedule-time placeholders."""
+    if note.kind == "next_day_reminder":
+        return ("Tomorrow's mission unlocks at midnight",
+                "DSA sprint first thing tomorrow. Sleep on time tonight.")
+    if mission is None:
+        return None
+    total = len(assigns)
+    remaining = [a for a in assigns if a.validation_state != "validated"]
+    if note.kind == "unstarted_reminder":
+        row = services.get_settings_row(db, note.user_id)
+        task_num = getattr(row, "dsa_current_task_num", 1) or 1
+        return ("Today hasn't started",
+                f"Start today's mission — {total} tasks waiting. "
+                f"DSA first: 25-minute sprint on Task {task_num:03d}.")
+    if note.kind == "dsa_pending_reminder":
+        return ("🎯 DSA still pending",
+                "DSA Mastery is not validated yet. 25-minute sprint now — midnight deadline.")
+    if note.kind == "unfinished_reminder":
+        names = ", ".join(a.campaign_title for a in remaining[:3])
+        suffix = f": {names}" if names else ""
+        return ("Mission still in progress",
+                f"{len(remaining)} of {total} commitments left today{suffix}.")
+    if note.kind == "streak_risk_reminder":
+        return ("🔥 Streak dies at midnight",
+                f"Validate DSA by 23:00 or accept the loss and sleep. "
+                f"{len(remaining)} task(s) still left.")
+    return None
+
+
 def process_due_notifications(db: Session, now: datetime,
-                              deliver: Callable[[dict], bool]) -> dict:
+                              deliver: Callable[[dict], bool],
+                              user_id: uuid.UUID | None = None) -> dict:
     counts = {"delivered": 0, "skipped_state": 0, "failed": 0}
-    due = db.scalars(select(models.Notification).where(
+    stmt = select(models.Notification).where(
         models.Notification.state == "pending",
         models.Notification.scheduled_for.isnot(None),
         models.Notification.scheduled_for <= services._aware_utc(now),
-    )).all()
+    )
+    if user_id is not None:
+        stmt = stmt.where(models.Notification.user_id == user_id)
+    due = db.scalars(stmt).all()
     for note in due:
         mission = _mission_for_date(db, note.user_id, note.operational_date)
-        state = mission.state if mission else None
-        still_relevant = (
-            (note.kind == "unstarted_reminder" and state == "unstarted")
-            or (note.kind == "unfinished_reminder" and state == "in_progress")
-            or note.kind not in ("unstarted_reminder", "unfinished_reminder")
-        )
-        if not still_relevant:
+        assigns = _assignments_of(db, mission)
+        if not _is_relevant(note, mission, assigns):
             note.state = "suppressed"
             counts["skipped_state"] += 1
             continue
+        live = _live_copy(db, note, mission, assigns)
+        if live is not None:
+            note.title, note.body = live
         payload = {
             "id": str(note.id), "kind": note.kind, "title": note.title,
             "body": note.body, "operational_date": note.operational_date.isoformat(),

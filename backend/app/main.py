@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import models, services
+from . import models, services, worker
 from .config import Settings, get_settings
 from .schemas import (
     AmendmentIn,
@@ -92,6 +92,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield db
         finally:
             db.close()
+
+    def notification_tick(db: Session, user: models.User) -> None:
+        """Lazy worker: prod runs web-only (render.yaml has no worker service),
+        so reminder scheduling + delivery rides on app-open requests.
+        Idempotent: scheduling dedupes per day+kind, delivery only touches
+        due pending rows for this user. Nested/savepoint so a tick failure
+        can never poison the host request."""
+        try:
+            with db.begin_nested():
+                worker.materialize_user_day(db, user, services.today_ist())
+                worker.process_due_notifications(
+                    db, services.now_utc(), worker.in_app_deliver, user_id=user.id)
+        except Exception:
+            pass
 
     def current_user(request: Request, db: Session = Depends(get_db)) -> models.User:
         token = request.cookies.get(COOKIE)
@@ -362,6 +376,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # an active season and flow through ensure_today below.
             db.commit()
             return {**base, "today": None}
+        notification_tick(db, user)
         try:
             mission, od, season, _ = services.ensure_today(db, user)
         except services.ApiError as exc:
@@ -916,6 +931,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def notifications_list(user: models.User = Depends(current_user),
                            db: Session = Depends(get_db),
                            limit: int = Query(default=50, ge=1, le=200)) -> dict:
+        notification_tick(db, user)
+        db.commit()
         rows = db.scalars(select(models.Notification).where(
             models.Notification.user_id == user.id,
         ).order_by(models.Notification.created_at.desc()).limit(limit)).all()

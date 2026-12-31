@@ -325,9 +325,9 @@ export default function SettingsPage() {
           </label>
           {(
             [
-              ["notify_unstarted", "Unstarted-mission reminder", "Once a day if today’s mission hasn’t started."],
-              ["notify_unfinished", "Unfinished-mission reminder", "Once a day if a started mission is still open."],
-              ["notify_next_day", "Next-day reminder", "A heads-up before the next operational day."],
+              ["notify_unstarted", "Start reminders", "09:00 if today hasn’t started, plus 17:00 if DSA is still pending."],
+              ["notify_unfinished", "Evening reminders", "20:00 if the mission is still open, plus 21:45 streak-risk check."],
+              ["notify_next_day", "Next-day reminder", "21:00 heads-up that tomorrow’s mission unlocks at midnight."],
             ] as const
           ).map(([key, label, hint]) => (
             <label key={key} className="flex items-center gap-3 rounded-[14px] border-2 border-slate-100 bg-slate-50/70 px-3.5 py-3">

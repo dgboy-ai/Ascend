@@ -22,7 +22,11 @@ import {
 function kindTile(kind: string): { bg: string; glyph: string } {
   const k = typeof kind === "string" ? kind : "";
   if (k.includes("unstarted")) return { bg: "bg-[#e8f0fe] text-[#2456e6]", glyph: "▶" };
+  if (k.includes("dsa")) return { bg: "bg-[#ffe8e8] text-[#d92d20]", glyph: "🎯" };
+  if (k.includes("streak")) return { bg: "bg-[#fff1e0] text-[#e86a10]", glyph: "🔥" };
   if (k.includes("unfinished")) return { bg: "bg-[#fff6e8] text-[#d97706]", glyph: "◷" };
+  if (k.includes("next_day")) return { bg: "bg-[#e6f4ff] text-[#0b7ea4]", glyph: "🌅" };
+  if (k.includes("fully_fulfilled") || k.includes("fulfilled")) return { bg: "bg-[#dcf5e3] text-[#12805c]", glyph: "✓" };
   if (k.includes("protection")) return { bg: "bg-[#dcf5e3] text-[#12805c]", glyph: "⛨" };
   if (k.includes("recovery") || k.includes("backlog")) return { bg: "bg-[#f1eafe] text-[#6d3df5]", glyph: "↺" };
   return { bg: "bg-[#eef2f7] text-slate-500", glyph: "●" };
@@ -139,7 +143,7 @@ export default function NotificationsPage() {
           <div className="rounded-[20px] border-2 border-dashed border-slate-300 bg-white/70 px-5 py-10 text-center">
             <p className="font-display text-[16px] font-extrabold text-[#102243]">All clear</p>
             <p className="mt-1 text-[13px] font-medium text-slate-500">
-              Reminders appear here when a mission is unstarted or unfinished (quiet hours and protection respected).
+              Reminders appear through the day — 09:00 start, 17:00 DSA check, 20:00 unfinished, 21:00 tomorrow heads-up, 21:45 streak risk — plus fully-fulfilled wins and protection notices (quiet hours and protection respected).
             </p>
           </div>
         ) : (

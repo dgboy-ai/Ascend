@@ -262,22 +262,32 @@ def test_worker_reminders_and_expiry(client):
         today = services.today_ist()
         worker.materialize_user_day(db, user, today)
         notes = db.scalars(select(models.Notification)).all()
-        assert {n.kind for n in notes} == {"unstarted_reminder", "unfinished_reminder"}
-        assert all(n.state == "pending" for n in notes)
+        today_notes = [n for n in notes if n.operational_date == today]
+        assert {n.kind for n in today_notes} == {
+            "unstarted_reminder", "dsa_pending_reminder",
+            "unfinished_reminder", "streak_risk_reminder"}
+        assert all(n.state == "pending" for n in today_notes)
+        assert any(n.kind == "next_day_reminder"
+                   and n.operational_date == today + timedelta(days=1) for n in notes)
 
         at_10 = services._ist_midnight_utc(today) + timedelta(hours=10)
         delivered = []
         counts = worker.process_due_notifications(db, at_10, lambda p: delivered.append(p) or True)
         assert counts["delivered"] == 1  # only the 09:00 unstarted reminder is due
         assert delivered[0]["kind"] == "unstarted_reminder"
+        assert "DSA first" in delivered[0]["body"]  # live contextual copy
 
-        # Start the mission, then the 20:00 unfinished reminder becomes relevant.
+        # Start the mission, then 17:00 DSA-pending, 20:00 unfinished and the
+        # 21:00 next-day heads-up all become due/relevant by 21:00.
         mission = db.scalars(select(models.Mission)).first()
         mission.state = "in_progress"
         db.flush()
         at_21 = services._ist_midnight_utc(today) + timedelta(hours=21)
-        counts2 = worker.process_due_notifications(db, at_21, lambda p: True)
-        assert counts2["delivered"] == 1
+        delivered2 = []
+        counts2 = worker.process_due_notifications(db, at_21, lambda p: delivered2.append(p) or True)
+        assert counts2["delivered"] == 3
+        assert {p["kind"] for p in delivered2} == {
+            "dsa_pending_reminder", "unfinished_reminder", "next_day_reminder"}
 
         # Quiet-hours suppression for a freshly materialised future date.
         row = services.get_settings_row(db, user.id)
@@ -291,6 +301,35 @@ def test_worker_reminders_and_expiry(client):
         assert by_kind["unfinished_reminder"] == "pending"
     finally:
         db.close()
+
+
+def test_notifications_tick_on_open_without_worker(client):
+    # Prod has no worker service: opening notifications must schedule today's
+    # reminders by itself (lazy tick), with no manual worker run.
+    register(client)
+    resp = client.get("/notifications")
+    assert resp.status_code == 200, resp.text
+    kinds = {n["kind"] for n in resp.json()["notifications"]}
+    assert {"unstarted_reminder", "dsa_pending_reminder", "unfinished_reminder",
+            "streak_risk_reminder", "next_day_reminder"} <= kinds
+
+
+def test_fully_fulfilled_finish_creates_event_notification(client):
+    register(client)
+    today = client.get("/today").json()
+    assert client.post("/today/start", json={}, headers=MUT).status_code == 200
+    for a in client.get("/today").json()["assignments"]:
+        if a["status"] != "validated":
+            validate(client, a["id"], (True, True, True))
+    fin = client.post("/today/finish",
+                      json={"extra_work_status": "not_indicated",
+                            "incomplete_confirmed": False}, headers=MUT)
+    assert fin.status_code == 201 and fin.json()["outcome"] == "fully_fulfilled", fin.text
+    notes = client.get("/notifications").json()["notifications"]
+    events = [n for n in notes if n["kind"] == "day_fully_fulfilled"]
+    assert len(events) == 1
+    assert events[0]["state"] == "delivered"
+    assert "fully fulfilled" in events[0]["title"].lower()
 
 
 def test_checkpoint_episode_from_seeded_history(client):
