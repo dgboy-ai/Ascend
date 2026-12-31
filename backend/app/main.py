@@ -19,6 +19,7 @@ from .config import Settings, get_settings
 from .schemas import (
     AmendmentIn,
     AttemptIn,
+    Commit45Patch,
     DeferIn,
     DraftPut,
     FinishIn,
@@ -971,6 +972,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 note.state = "read"
         db.commit()
         return {"ok": True, "unread_count": 0}
+
+    # ---------------------------------------------------------------- Commit45 self-report
+    @app.get("/commit45/progress")
+    def commit45_progress_route(user: models.User = Depends(current_user),
+                                db: Session = Depends(get_db)) -> dict:
+        return services.commit45_progress(db, user.id)
+
+    @app.patch("/commit45/day")
+    def commit45_day_patch(body: Commit45Patch,
+                           user: models.User = Depends(current_user),
+                           db: Session = Depends(get_db),
+                           _: None = Depends(require_mutation_header)) -> dict:
+        try:
+            result = services.upsert_commit45_day(
+                db, user.id, body.day, body.self_count, body.learned_count)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
 
     # ---------------------------------------------------------------- amendments + reset
     @app.post("/today/campaigns/{assignment_id}/amendments")

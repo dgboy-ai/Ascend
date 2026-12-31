@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -157,6 +158,7 @@ class SettingsPatch(BaseModel):
     notify_next_day: bool | None = None
     dsa_first_lock: bool | None = None
     dsa_current_task_num: int | None = Field(default=None, ge=1, le=200)
+    resolution_text: str | None = Field(default=None, max_length=500)
 
     @field_validator("quiet_start", "quiet_end")
     @classmethod
@@ -164,6 +166,18 @@ class SettingsPatch(BaseModel):
         if v is not None and not HHMM.fullmatch(v):
             raise ValueError("expected HH:MM 24h")
         return v
+
+
+class Commit45Patch(BaseModel):
+    day: date
+    self_count: int = Field(default=0, ge=0, le=4)
+    learned_count: int = Field(default=0, ge=0, le=4)
+
+    @model_validator(mode="after")
+    def counts_within_daily_unlock(self):
+        if self.self_count + self.learned_count > 4:
+            raise ValueError("self_count + learned_count cannot exceed 4 problems/day")
+        return self
 
 
 ReasonCategory = Literal["holiday", "examination", "assignment", "college"]

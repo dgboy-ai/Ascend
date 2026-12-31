@@ -263,9 +263,12 @@ def test_worker_reminders_and_expiry(client):
         worker.materialize_user_day(db, user, today)
         notes = db.scalars(select(models.Notification)).all()
         today_notes = [n for n in notes if n.operational_date == today]
-        assert {n.kind for n in today_notes} == {
+        expected_kinds = {
             "unstarted_reminder", "dsa_pending_reminder",
             "unfinished_reminder", "streak_risk_reminder"}
+        if (today.month, today.day) == (1, 1):
+            expected_kinds.add("new_year_resolution")
+        assert {n.kind for n in today_notes} == expected_kinds
         assert all(n.state == "pending" for n in today_notes)
         assert any(n.kind == "next_day_reminder"
                    and n.operational_date == today + timedelta(days=1) for n in notes)
@@ -273,9 +276,14 @@ def test_worker_reminders_and_expiry(client):
         at_10 = services._ist_midnight_utc(today) + timedelta(hours=10)
         delivered = []
         counts = worker.process_due_notifications(db, at_10, lambda p: delivered.append(p) or True)
-        assert counts["delivered"] == 1  # only the 09:00 unstarted reminder is due
-        assert delivered[0]["kind"] == "unstarted_reminder"
-        assert "DSA first" in delivered[0]["body"]  # live contextual copy
+        # Only 09:00 kinds are due (plus the Jan-1 resolution notice on Jan 1).
+        _is_jan1 = (today.month, today.day) == (1, 1)
+        assert counts["delivered"] == (2 if _is_jan1 else 1)
+        by_kind = {p["kind"]: p for p in delivered}
+        assert "unstarted_reminder" in by_kind
+        assert "DSA first" in by_kind["unstarted_reminder"]["body"]  # live contextual copy
+        if _is_jan1:
+            assert "new_year_resolution" in by_kind
 
         # Start the mission, then 17:00 DSA-pending, 20:00 unfinished and the
         # 21:00 next-day heads-up all become due/relevant by 21:00.
@@ -312,6 +320,9 @@ def test_notifications_tick_on_open_without_worker(client):
     kinds = {n["kind"] for n in resp.json()["notifications"]}
     assert {"unstarted_reminder", "dsa_pending_reminder", "unfinished_reminder",
             "streak_risk_reminder", "next_day_reminder"} <= kinds
+    _today = services.today_ist()
+    if (_today.month, _today.day) == (1, 1):
+        assert "new_year_resolution" in kinds
 
 
 def test_fully_fulfilled_finish_creates_event_notification(client):
@@ -330,6 +341,89 @@ def test_fully_fulfilled_finish_creates_event_notification(client):
     assert len(events) == 1
     assert events[0]["state"] == "delivered"
     assert "fully fulfilled" in events[0]["title"].lower()
+
+
+def test_resolution_text_roundtrip(client):
+    register(client)
+    patched = client.patch("/settings",
+                           json={"resolution_text": "  Show up daily in 2027  "},
+                           headers=MUT)
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["resolution_text"] == "Show up daily in 2027"
+    assert client.get("/settings").json()["resolution_text"] == "Show up daily in 2027"
+
+
+def test_commit45_ticks_and_limits(client):
+    register(client)
+    today = services.today_ist()
+    if not (services.COMMIT45_START <= today <= services.COMMIT45_END):
+        pytest.skip("Commit45 window is fixed to Jan 1 – Feb 14, 2027")
+    progress = client.get("/commit45/progress")
+    assert progress.status_code == 200, progress.text
+    assert progress.json()["total_goal"] == 180
+    assert progress.json()["total_done"] == 0
+
+    patched = client.patch("/commit45/day",
+                           json={"day": today.isoformat(), "self_count": 2,
+                                 "learned_count": 1}, headers=MUT)
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["total_done"] == 3
+    assert patched.json()["solved_self"] == 2
+    assert patched.json()["learned"] == 1
+
+    over = client.patch("/commit45/day",
+                        json={"day": today.isoformat(), "self_count": 3,
+                              "learned_count": 2}, headers=MUT)
+    assert over.status_code == 422, over.text
+
+    if today < services.COMMIT45_END:
+        future = client.patch("/commit45/day",
+                              json={"day": (today + timedelta(days=1)).isoformat(),
+                                    "self_count": 1, "learned_count": 0}, headers=MUT)
+        assert future.status_code == 422, future.text
+        assert "commit45_future_day" in future.text
+
+    outside = client.patch("/commit45/day",
+                           json={"day": "2027-03-01", "self_count": 1,
+                                 "learned_count": 0}, headers=MUT)
+    assert outside.status_code == 422, outside.text
+    assert "commit45_out_of_window" in outside.text
+
+
+def test_week_review_and_new_year_resolution_delivery(client):
+    from datetime import date as _date
+
+    from app import worker
+
+    register(client)
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        # 2027-01-03 is a Sunday; 2027-01-01 is the resolution day.
+        for kind, op_day, hour in (("week_review", _date(2027, 1, 3), 17),
+                                   ("new_year_resolution", _date(2027, 1, 1), 9)):
+            db.add(models.Notification(
+                user_id=user.id, operational_date=op_day, kind=kind,
+                state="pending", title="placeholder", body="placeholder",
+                payload={},
+                scheduled_for=services._ist_midnight_utc(op_day) + timedelta(hours=hour)))
+        db.flush()
+
+        delivered = {}
+        deliver = lambda p: delivered.__setitem__(p["kind"], p) or True  # noqa: E731
+        # Jan-1 resolution delivers on Jan 1 itself (relevance window).
+        worker.process_due_notifications(
+            db, services._ist_midnight_utc(_date(2027, 1, 1)) + timedelta(hours=10), deliver)
+        assert "new_year_resolution" in delivered
+        assert "DSA tasks left" in delivered["new_year_resolution"]["body"]
+        # Sunday week review delivers that Sunday evening.
+        worker.process_due_notifications(
+            db, services._ist_midnight_utc(_date(2027, 1, 3)) + timedelta(hours=18), deliver)
+        assert "week_review" in delivered
+        assert "showed up 0/6" in delivered["week_review"]["body"]
+        db.commit()
+    finally:
+        db.close()
 
 
 def test_checkpoint_episode_from_seeded_history(client):

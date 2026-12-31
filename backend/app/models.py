@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
@@ -125,6 +125,7 @@ class UserSettings(Base):
     onboarding_step: Mapped[str] = mapped_column(String(32), default="welcome", nullable=False)
     dsa_first_lock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     dsa_current_task_num: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    resolution_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
 
 class CurriculumVersion(Base):
@@ -437,6 +438,20 @@ class Notification(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at = ts_col()
+
+
+class Commit45Day(Base):
+    """Self-reported Commit45 progress per day (4 problems unlock daily):
+    self_count solved independently, learned_count via video + blank rewrite."""
+    __tablename__ = "commit45_days"
+    __table_args__ = (UniqueConstraint("user_id", "day"),)
+    id = id_col()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUIDType, ForeignKey("users.id"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    self_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    learned_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at = ts_col()
+    updated_at = ts_col(onupdate=lambda: datetime.now(timezone.utc))
 
 
 class IdempotencyKey(Base):

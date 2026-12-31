@@ -298,6 +298,33 @@ export default function JournalPage() {
     setEditorOpen(true);
   }
 
+  function openResolution() {
+    setEditingId(null);
+    setTitle("2027 Resolution — Jan 1");
+    resetHistory();
+    setBody(
+      [
+        "My 2027 resolution:",
+        "",
+        "1. What I will do daily (minimum viable day):",
+        "",
+        "2. Why it matters to me:",
+        "",
+        "3. Biggest obstacle + my plan for it:",
+        "",
+        "4. Bad-day rule (what still counts as showing up): 25m DSA sprint + 10m English speaking.",
+        "",
+        "5. Dec 2027 — what honest success looks like (numbers):",
+        "",
+      ].join("\n")
+    );
+    setEntryDate(new Date().toISOString().slice(0, 10));
+    setTagsText("resolution, 2027");
+    setBookmarked(false);
+    setDraftNote(null);
+    setEditorOpen(true);
+  }
+
   function openEdit(entry: JournalEntryPayload) {
     setEditingId(entry.id);
     setTitle(entry.title);
@@ -476,7 +503,7 @@ export default function JournalPage() {
             <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">Your private space to write, reflect and preserve your journey.</p>
           </div>
 
-          <div className="mt-4 grid grid-cols-4 gap-2" role="group" aria-label="Journal actions">
+          <div className="mt-4 grid grid-cols-5 gap-2" role="group" aria-label="Journal actions">
             <button
               type="button"
               onClick={openNew}
@@ -484,6 +511,14 @@ export default function JournalPage() {
             >
               <span aria-hidden className="text-[16px] leading-none text-[#2456e6]">✎</span>
               New Entry
+            </button>
+            <button
+              type="button"
+              onClick={openResolution}
+              className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-[#e8cf8f] bg-[#fff8ea] px-1 font-display text-[11px] font-extrabold text-[#7a5a12] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
+            >
+              <span aria-hidden className="text-[16px] leading-none">🎆</span>
+              2027 Resolution
             </button>
             <button
               type="button"

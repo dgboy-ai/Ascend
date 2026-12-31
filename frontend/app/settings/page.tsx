@@ -343,8 +343,19 @@ export default function SettingsPage() {
               </span>
             </label>
           ))}
+          <label className="block">
+            <span className={labelCls}>🎆 2027 Resolution (shown on Today)</span>
+            <textarea
+              className="mt-2 min-h-[76px] w-full rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-3.5 py-3 text-[14px] font-semibold text-[#102243] outline-none focus:border-[#2456e6] focus:bg-white"
+              value={settings.resolution_text ?? ""}
+              maxLength={500}
+              placeholder="One honest line — e.g. Show up daily: DSA sprint first, then the day counts."
+              onChange={(e) => setSettings({ ...settings, resolution_text: e.target.value })}
+              onBlur={(e) => void saveSettings({ resolution_text: e.target.value })}
+            />
+          </label>
           <p className="text-[12px] font-medium leading-relaxed text-slate-400">
-            Reminders respect quiet hours and protection. Phone push delivery is still being connected — in-app reminders work via the background worker.
+            Reminders respect quiet hours and protection. Phone push delivery is still being connected — in-app reminders appear when you open Ascend.
           </p>
         </section>
       ) : null}

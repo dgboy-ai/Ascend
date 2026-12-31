@@ -1809,7 +1809,7 @@ PROFILE_FIELDS = {
 SETTINGS_FIELDS = {
     "timezone_name", "quiet_start", "quiet_end",
     "notify_unstarted", "notify_unfinished", "notify_next_day",
-    "dsa_first_lock", "dsa_current_task_num",
+    "dsa_first_lock", "dsa_current_task_num", "resolution_text",
 }
 
 
@@ -1874,6 +1874,7 @@ def settings_payload(row: models.UserSettings) -> dict:
         "notify_next_day": row.notify_next_day,
         "dsa_first_lock": row.dsa_first_lock,
         "dsa_current_task_num": row.dsa_current_task_num,
+        "resolution_text": row.resolution_text or "",
     }
 
 
@@ -1886,9 +1887,60 @@ def update_settings(db: Session, user_id: uuid.UUID, patch: dict) -> dict:
     row = get_settings_row(db, user_id)
     for field, value in patch.items():
         if field in SETTINGS_FIELDS and value is not None:
+            if field == "resolution_text":
+                value = str(value).strip()[:500]
             setattr(row, field, value)
     db.flush()
     return settings_payload(row)
+
+
+# ---------------------------------------------------------------- Commit45 self-report
+
+COMMIT45_START = date(2027, 1, 1)
+COMMIT45_END = date(2027, 2, 14)
+COMMIT45_PER_DAY = 4
+COMMIT45_TOTAL = 180  # 4/day x 45 days
+
+
+def commit45_progress(db: Session, user_id: uuid.UUID) -> dict:
+    rows = db.scalars(select(models.Commit45Day).where(
+        models.Commit45Day.user_id == user_id,
+        models.Commit45Day.day >= COMMIT45_START,
+        models.Commit45Day.day <= COMMIT45_END,
+    ).order_by(models.Commit45Day.day)).all()
+    self_total = sum(r.self_count for r in rows)
+    learned_total = sum(r.learned_count for r in rows)
+    return {
+        "start": COMMIT45_START.isoformat(), "end": COMMIT45_END.isoformat(),
+        "total_goal": COMMIT45_TOTAL, "per_day": COMMIT45_PER_DAY,
+        "solved_self": self_total, "learned": learned_total,
+        "total_done": self_total + learned_total,
+        "days": [{"day": r.day.isoformat(), "self_count": r.self_count,
+                  "learned_count": r.learned_count} for r in rows],
+    }
+
+
+def upsert_commit45_day(db: Session, user_id: uuid.UUID, day: date,
+                        self_count: int, learned_count: int) -> dict:
+    if not (COMMIT45_START <= day <= COMMIT45_END):
+        raise ApiError(422, "commit45_out_of_window",
+                       "Commit45 runs 2027-01-01 to 2027-02-14")
+    if day > today_ist():
+        raise ApiError(422, "commit45_future_day", "Cannot tick a future day")
+    if self_count + learned_count > COMMIT45_PER_DAY:
+        raise ApiError(422, "commit45_over_daily_unlock",
+                       "At most 4 problems unlock per day")
+    row = db.scalar(select(models.Commit45Day).where(
+        models.Commit45Day.user_id == user_id,
+        models.Commit45Day.day == day))
+    if row is None:
+        row = models.Commit45Day(user_id=user_id, day=day)
+        db.add(row)
+        db.flush()
+    row.self_count = self_count
+    row.learned_count = learned_count
+    db.flush()
+    return commit45_progress(db, user_id)
 
 
 # ---------------------------------------------------------------- protection

@@ -31,9 +31,12 @@ import {
   pauseFocus,
   resumeFocus,
   getUserSettings,
+  getCommit45Progress,
+  patchCommit45Day,
   startToday,
   submitAttempt,
   getMetricsOverview,
+  type Commit45Progress,
   type MetricsOverview,
   type BacklogItemPayload,
   type CompletedSeason,
@@ -333,6 +336,9 @@ export default function TodayPage() {
   const [dsaTaskNum, setDsaTaskNum] = useState(1);
   const [commitmentStreak, setCommitmentStreak] = useState<number | null>(null);
   const [showupYear, setShowupYear] = useState<MetricsOverview["showup_year"] | null>(null);
+  const [resolutionText, setResolutionText] = useState("");
+  const [commit45, setCommit45] = useState<Commit45Progress | null>(null);
+  const [commit45Busy, setCommit45Busy] = useState(false);
   const [activeEpisodes, setActiveEpisodes] = useState<MetricsOverview["active_episodes"]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
@@ -463,6 +469,7 @@ export default function TodayPage() {
     try {
       const s = await getUserSettings();
       setDsaTaskNum(s.dsa_current_task_num ?? 1);
+      setResolutionText(s.resolution_text ?? "");
     } catch {
       // Defaults (lock off, Task 001) keep Today usable if settings fail.
     }
@@ -481,6 +488,11 @@ export default function TodayPage() {
         const m = await getMetricsOverview();
         setCommitmentStreak(m.commitment_streak?.current ?? 0);
         setShowupYear(m.showup_year ?? null);
+        try {
+          setCommit45(await getCommit45Progress());
+        } catch {
+          /* Commit45 card simply stays hidden */
+        }
         setActiveEpisodes(Array.isArray(m.active_episodes) ? m.active_episodes : []);
       } catch {
         /* streak chip simply stays hidden; Today remains usable */
@@ -804,6 +816,51 @@ export default function TodayPage() {
   const fakeSafeDsa = commitments.find(
     (c) => isDsaCommitment(c) && validated[c.id] && c.effortMinutes != null && c.effortMinutes < 25
   );
+
+  const commit45TodayRow = todayDate
+    ? commit45?.days.find((d) => d.day === todayDate)
+    : undefined;
+  const commit45Self = commit45TodayRow?.self_count ?? 0;
+  const commit45Learned = commit45TodayRow?.learned_count ?? 0;
+  const commit45DayNum =
+    todayDate && commit45
+      ? Math.floor(
+          (Date.parse(`${todayDate}T00:00:00Z`) - Date.parse(`${commit45.start}T00:00:00Z`)) / 86400000
+        ) + 1
+      : null;
+
+  async function adjustCommit45(kind: "self" | "learned", delta: number) {
+    if (!todayDate || !commit45 || commit45Busy) return;
+    const nextSelf = kind === "self" ? commit45Self + delta : commit45Self;
+    const nextLearned = kind === "learned" ? commit45Learned + delta : commit45Learned;
+    if (nextSelf < 0 || nextLearned < 0 || nextSelf > 4 || nextLearned > 4) return;
+    if (nextSelf + nextLearned > 4) return;
+    const optimistic: Commit45Progress = {
+      ...commit45,
+      solved_self: commit45.solved_self + (nextSelf - commit45Self),
+      learned: commit45.learned + (nextLearned - commit45Learned),
+      total_done: commit45.total_done + (nextSelf + nextLearned - commit45Self - commit45Learned),
+      days: [
+        ...commit45.days.filter((d) => d.day !== todayDate),
+        { day: todayDate, self_count: nextSelf, learned_count: nextLearned },
+      ],
+    };
+    setCommit45(optimistic);
+    setCommit45Busy(true);
+    try {
+      setCommit45(await patchCommit45Day(todayDate, nextSelf, nextLearned));
+      setApiError(null);
+    } catch (err) {
+      setApiError(errorInfo(err, "Could not save Commit45 ticks.").message);
+      try {
+        setCommit45(await getCommit45Progress());
+      } catch {
+        /* keep optimistic state */
+      }
+    } finally {
+      setCommit45Busy(false);
+    }
+  }
 
   const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
   const incompleteText =
@@ -1271,6 +1328,74 @@ export default function TodayPage() {
                     🛏️ Bed ≠ desk — bath first, then sit at the desk. Sleepy? 20-min sofa nap + alarm, never the bed.
                   </p>
                 ) : null}
+              </div>
+            ) : null}
+            {showupYear ? (
+              <div className="mt-3 rounded-[14px] border-2 border-violet-200 bg-violet-50 px-3.5 py-3">
+                <p className="font-display text-[13px] font-extrabold text-violet-800">
+                  🎆 {showupYear.year} Resolution
+                </p>
+                <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-slate-700">
+                  {resolutionText.trim() ? (
+                    resolutionText
+                  ) : (
+                    <span className="italic text-slate-500">
+                      Not written yet — add it in Settings. One honest line is enough.
+                    </span>
+                  )}
+                </p>
+                <p className="mt-1 text-[11.5px] font-semibold text-slate-500">
+                  📅 {showupDisplayCount}/{showupYear.goal} shown up · 🏁 {raceDaysLeft}d to Mar 31 ·{" "}
+                  {dsaRemaining} DSA tasks left
+                </p>
+              </div>
+            ) : null}
+            {commit45 && commit45DayNum !== null && commit45DayNum >= 1 && commit45DayNum <= 45 ? (
+              <div className="mt-3 rounded-[14px] border-2 border-orange-200 bg-orange-50 px-3.5 py-3">
+                <div className="flex items-center justify-between">
+                  <p className="font-display text-[13px] font-extrabold text-orange-800">
+                    🏃 Commit45 — Day {commit45DayNum} of 45
+                  </p>
+                  <span className="font-display text-[12px] font-extrabold tabular-nums text-orange-700">
+                    {commit45.total_done}/180 done
+                  </span>
+                </div>
+                {(
+                  [
+                    ["self", "✓ Solved myself", commit45Self],
+                    ["learned", "↺ Learned (video + rewrite)", commit45Learned],
+                  ] as const
+                ).map(([kind, label, value]) => (
+                  <div key={kind} className="mt-2 flex items-center justify-between">
+                    <span className="text-[12.5px] font-bold text-slate-700">{label}</span>
+                    <span className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label={`One less ${label}`}
+                        disabled={commit45Busy || value <= 0}
+                        onClick={() => void adjustCommit45(kind, -1)}
+                        className="grid h-8 w-8 place-items-center rounded-lg border-2 border-orange-300 bg-white font-display text-[15px] font-extrabold text-orange-700 disabled:opacity-40"
+                      >
+                        −
+                      </button>
+                      <span className="w-6 text-center font-display text-[14px] font-extrabold tabular-nums text-[#102243]">
+                        {value}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`One more ${label}`}
+                        disabled={commit45Busy || commit45Self + commit45Learned >= 4}
+                        onClick={() => void adjustCommit45(kind, 1)}
+                        className="grid h-8 w-8 place-items-center rounded-lg border-2 border-orange-300 bg-white font-display text-[15px] font-extrabold text-orange-700 disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                    </span>
+                  </div>
+                ))}
+                <p className="mt-2 text-[11px] font-medium text-slate-500">
+                  Tick after solving on TUF — 4 problems unlock daily. ↺ counts only if you re-wrote it blank.
+                </p>
               </div>
             ) : null}
             {fakeSafeDsa && !isFinished ? (

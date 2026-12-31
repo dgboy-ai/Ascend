@@ -438,7 +438,13 @@ export type ProfilePayload = {
 export type UserSettingsPayload = {
   timezone_name: string; quiet_start: string; quiet_end: string;
   notify_unstarted: boolean; notify_unfinished: boolean; notify_next_day: boolean;
-  dsa_first_lock?: boolean; dsa_current_task_num?: number;
+  dsa_first_lock?: boolean; dsa_current_task_num?: number; resolution_text?: string;
+};
+
+export type Commit45Progress = {
+  start: string; end: string; total_goal: number; per_day: number;
+  solved_self: number; learned: number; total_done: number;
+  days: { day: string; self_count: number; learned_count: number }[];
 };
 
 export type ProtectionPayload = {
@@ -499,6 +505,10 @@ export function patchProfile(patch: Partial<ProfilePayload>): Promise<ProfilePay
   return request("/profile", "PATCH", patch);
 }
 export function getUserSettings(): Promise<UserSettingsPayload> { return request("/settings", "GET"); }
+export function getCommit45Progress(): Promise<Commit45Progress> { return request("/commit45/progress", "GET"); }
+export function patchCommit45Day(day: string, selfCount: number, learnedCount: number): Promise<Commit45Progress> {
+  return request("/commit45/day", "PATCH", { day, self_count: selfCount, learned_count: learnedCount });
+}
 export function patchUserSettings(patch: Partial<UserSettingsPayload>): Promise<UserSettingsPayload> {
   return request("/settings", "PATCH", patch);
 }

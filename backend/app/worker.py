@@ -100,6 +100,18 @@ def materialize_user_day(db: Session, user: models.User, day) -> None:
                   "Tomorrow's mission unlocks at midnight",
                   "DSA sprint first thing tomorrow. Sleep on time tonight.",
                   datetime.combine(day, NEXT_DAY_REMINDER_TIME, tzinfo=IST), *quiet)
+    if day.weekday() == 6 and settings_row.notify_unfinished:
+        # Sunday weekly resolution review (live copy at delivery).
+        _schedule(db, user.id, day, "week_review",
+                  "📊 Week review",
+                  "Your weekly resolution check-in.",
+                  datetime.combine(day, time(17, 0), tzinfo=IST), *quiet)
+    if day.month == 1 and day.day == 1:
+        # Once-a-year resolution notice (actual Jan 1 only, quiet-respected).
+        _schedule(db, user.id, day, "new_year_resolution",
+                  "🎆 Happy New Year — your 2027 resolution",
+                  "Show up daily this year.",
+                  datetime.combine(day, UNSTARTED_REMINDER_TIME, tzinfo=IST), *quiet)
 
 
 def _mission_for_date(db: Session, user_id, day) -> models.Mission | None:
@@ -117,11 +129,13 @@ def _assignments_of(db: Session, mission) -> list:
         models.MissionAssignment.mission_id == mission.id)).all()
 
 
-def _is_relevant(note, mission, assigns) -> bool:
+def _is_relevant(note, mission, assigns, now) -> bool:
     """Delivery-time relevance from live mission state (not schedule-time
     guesses): a reminder whose moment has passed only lands if still true."""
-    if note.kind == "next_day_reminder":
+    if note.kind in ("next_day_reminder", "week_review"):
         return True
+    if note.kind == "new_year_resolution":
+        return services.today_ist(services._aware_utc(now)) == note.operational_date
     if mission is None or mission.covered_by_protection:
         return False
     remaining = [a for a in assigns if a.validation_state != "validated"]
@@ -143,6 +157,32 @@ def _live_copy(db: Session, note, mission, assigns):
     if note.kind == "next_day_reminder":
         return ("Tomorrow's mission unlocks at midnight",
                 "DSA sprint first thing tomorrow. Sleep on time tonight.")
+    if note.kind == "week_review":
+        # operational_date is the Sunday; count show-up days Mon-Sat before it.
+        sunday = note.operational_date
+        monday = sunday - timedelta(days=6)
+        rows = db.execute(
+            select(models.OperationalDay.operational_date)
+            .join(models.Mission, models.Mission.operational_day_id == models.OperationalDay.id)
+            .join(models.MissionAssignment, models.MissionAssignment.mission_id == models.Mission.id)
+            .where(models.Mission.user_id == note.user_id,
+                   models.OperationalDay.operational_date >= monday,
+                   models.OperationalDay.operational_date < sunday,
+                   models.MissionAssignment.validation_state == "validated")
+        ).all()
+        shown = len({d for (d,) in rows})
+        return ("📊 Week review",
+                f"This week: showed up {shown}/6 days (Mon–Sat). "
+                f"Tomorrow starts a new week — DSA 25-minute sprint first thing.")
+    if note.kind == "new_year_resolution":
+        showup = services._showup_year(db, note.user_id, note.operational_date)
+        row = services.get_settings_row(db, note.user_id)
+        task_num = getattr(row, "dsa_current_task_num", 1) or 1
+        remaining = max(0, 201 - task_num)
+        return ("🎆 Happy New Year — your resolution",
+                f"Show up daily in {showup['year']}: {showup['count']}/{showup['goal']} days so far "
+                f"· DSA tasks left: {remaining} · first move today: 25-minute DSA sprint "
+                f"on Task {task_num:03d}.")
     if mission is None:
         return None
     total = len(assigns)
@@ -183,7 +223,7 @@ def process_due_notifications(db: Session, now: datetime,
     for note in due:
         mission = _mission_for_date(db, note.user_id, note.operational_date)
         assigns = _assignments_of(db, mission)
-        if not _is_relevant(note, mission, assigns):
+        if not _is_relevant(note, mission, assigns, now):
             note.state = "suppressed"
             counts["skipped_state"] += 1
             continue
