@@ -19,13 +19,16 @@ import { InlineLoader, SkeletonRows } from "@/components/LoadingSkeleton";
 import {
   ApiError,
   getBacklog,
+  getCommit45Progress,
   getMetricsOverview,
+  getUserSettings,
   getMissionHistory,
   getPendingReconciliation,
   getProtectionHistory,
   getReport,
   getReports,
   type BacklogItemPayload,
+  type Commit45Progress,
   type MetricsOverview,
   type MissionHistoryItem,
   type PendingMission,
@@ -74,7 +77,7 @@ function episodeLine(
       : remaining === 1
         ? "finish fully today to turn it off."
         : `${remaining} more fully-finished days to turn it off (today counts).`;
-  return `${episodeLabel(ep.trigger_type)} — ${progress} of ${req} clean day${req === 1 ? "" : "s"} done. ${tail}`;
+  return `${episodeLabel(ep.trigger_type)}: ${progress} of ${req} clean day${req === 1 ? "" : "s"} done. ${tail}`;
 }
 
 function istDateKey(date: Date): string {
@@ -129,6 +132,9 @@ export default function MonitorPage() {
   const [protections, setProtections] = useState<ProtectionPayload[]>([]);
   const [backlog, setBacklog] = useState<BacklogItemPayload[]>([]);
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<"metrics" | "missions" | "reports" | "pending" | "protections" | "backlog", ErrorInfo>>>({});
+  const [commit45M, setCommit45M] = useState<Commit45Progress | null>(null);
+  const [resolutionTextM, setResolutionTextM] = useState("");
+  const [dsaTaskNumM, setDsaTaskNumM] = useState<number | null>(null);
   const [infoModal, setInfoModal] = useState<"commitment" | "communication" | "protection" | null>(null);
   const [reportModal, setReportModal] = useState<ReportView | null>(null);
 
@@ -154,6 +160,12 @@ export default function MonitorPage() {
     results.forEach((r, i) => {
       if (r.status === "rejected") errs[names[i]] = errorInfo(r.reason, "Some Monitor data could not load.");
     });
+    const [c45, sett] = await Promise.allSettled([getCommit45Progress(), getUserSettings()]);
+    if (c45.status === "fulfilled") setCommit45M(c45.value);
+    if (sett.status === "fulfilled") {
+      setResolutionTextM(sett.value.resolution_text ?? "");
+      setDsaTaskNumM(sett.value.dsa_current_task_num ?? null);
+    }
     setSectionErrors(errs);
     if (results.some((r) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 401)) {
       router.replace("/login");
@@ -217,6 +229,17 @@ export default function MonitorPage() {
   const season = metrics?.season ?? null;
   const plannedDays = season?.planned_eligible_days ?? null;
   const seasonProgress = plannedDays && metrics ? Math.min(1, metrics.season_day / plannedDays) : null;
+  const dsaRemainingM = dsaTaskNumM != null ? Math.max(0, 201 - dsaTaskNumM) : null;
+  const daysToMar31M = (() => {
+    if (!todayKey || todayKey > "2027-03-31") return null;
+    let dsaDays = 0;
+    const end = Date.UTC(2027, 2, 31);
+    for (let t = Date.parse(`${todayKey}T00:00:00Z`); t <= end; t += 86400000) {
+      if (new Date(t).getUTCDay() !== 0) dsaDays += 1;
+    }
+    const days = Math.ceil((end - Date.parse(`${todayKey}T00:00:00Z`)) / 86400000);
+    return { days, dsaDays };
+  })();
   const failedSectionNames = Object.keys(sectionErrors);
   const firstSectionError = failedSectionNames.length > 0 ? sectionErrors[failedSectionNames[0] as keyof typeof sectionErrors] : undefined;
 
@@ -291,7 +314,7 @@ export default function MonitorPage() {
                       {season
                         ? `${season.activation_date ?? "Starts when you accept"}${season.original_end_date ? ` → ${season.original_end_date}` : plannedDays ? ` · ${plannedDays} eligible days planned` : " · dates not finalized"}`
                         : sectionErrors.metrics
-                          ? "Season data failed to load — retry above."
+                          ? "Season data failed to load. Retry above."
                           : "Accept a season in onboarding to begin."}
                     </p>
                   </div>
@@ -339,6 +362,68 @@ export default function MonitorPage() {
                   </span>
                 </button>
               </div>
+
+              {metrics?.showup_year ? (
+                <section className="mt-3 rounded-[20px] border-2 border-violet-200 bg-violet-50 p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="font-display text-[15px] font-extrabold text-violet-900">
+                      🎆 {metrics.showup_year.year} Resolution
+                    </h2>
+                    <span className="shrink-0 font-display text-[15px] font-extrabold tabular-nums text-violet-800">
+                      {metrics.showup_year.count}
+                      <span className="text-[12px] font-bold text-slate-500"> of {metrics.showup_year.goal} days shown up</span>
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-slate-700">
+                    {resolutionTextM.trim() ? (
+                      resolutionTextM
+                    ) : (
+                      <>
+                        Not written yet.{" "}
+                        <Link href="/settings" className="font-extrabold text-[#2456e6] underline underline-offset-2">
+                          Add it in Settings
+                        </Link>
+                        . One honest line is enough.
+                      </>
+                    )}
+                  </p>
+                  <div className="mt-2.5 h-[10px] overflow-hidden rounded-full border border-violet-200 bg-white" role="progressbar" aria-valuenow={metrics.showup_year.count} aria-valuemin={0} aria-valuemax={metrics.showup_year.goal} aria-label="Days shown up this year">
+                    <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all duration-500" style={{ width: `${Math.min(100, (metrics.showup_year.count / metrics.showup_year.goal) * 100)}%` }} />
+                  </div>
+                  {dsaRemainingM != null && daysToMar31M ? (
+                    <p className="mt-2 text-[12px] font-semibold text-slate-500">
+                      🏁 {daysToMar31M.days} days to Mar 31 · {dsaRemainingM} DSA tasks left · pace ~
+                      {daysToMar31M.dsaDays > 0 ? (dsaRemainingM / daysToMar31M.dsaDays).toFixed(1) : "0"}/day
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {commit45M && (commit45M.total_done > 0 || (todayKey != null && todayKey >= commit45M.start && todayKey <= commit45M.end)) ? (
+                <section className="mt-3 rounded-[20px] border-2 border-orange-200 bg-orange-50 p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="font-display text-[15px] font-extrabold text-orange-900">🏃 Commit45 progress</h2>
+                    <span className="shrink-0 font-display text-[15px] font-extrabold tabular-nums text-orange-800">
+                      {commit45M.total_done}
+                      <span className="text-[12px] font-bold text-slate-500"> of {commit45M.total_goal} done</span>
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-[10px] overflow-hidden rounded-full border border-orange-200 bg-white" role="progressbar" aria-valuenow={commit45M.total_done} aria-valuemin={0} aria-valuemax={commit45M.total_goal} aria-label="Commit45 problems done">
+                    <div className="h-full rounded-full bg-gradient-to-r from-[#2f6fed] to-[#6d7cff] transition-all duration-500" style={{ width: `${Math.min(100, (commit45M.total_done / commit45M.total_goal) * 100)}%` }} />
+                  </div>
+                  <p className="mt-2 text-[12.5px] font-semibold text-slate-600">
+                    ✓ myself {commit45M.solved_self} · ↺ learned {commit45M.learned} · {commit45M.start} to {commit45M.end}
+                  </p>
+                  {commit45M.days.slice(-5).reverse().map((d) => (
+                    <p key={d.day} className="mt-1 text-[12px] font-medium text-slate-500">
+                      {prettyDate(d.day)}: ✓ {d.self_count} · ↺ {d.learned_count}
+                    </p>
+                  ))}
+                  <p className="mt-2 text-[11.5px] font-medium text-slate-500">
+                    Tick daily from Today after solving on TUF.
+                  </p>
+                </section>
+              ) : null}
 
               <section className={`${cardCls} mt-3`}>
                 <div className="flex items-center justify-between">

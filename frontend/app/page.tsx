@@ -335,7 +335,6 @@ export default function TodayPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [dsaTaskNum, setDsaTaskNum] = useState(1);
   const [commitmentStreak, setCommitmentStreak] = useState<number | null>(null);
-  const [showupYear, setShowupYear] = useState<MetricsOverview["showup_year"] | null>(null);
   const [resolutionText, setResolutionText] = useState("");
   const [commit45, setCommit45] = useState<Commit45Progress | null>(null);
   const [commit45Busy, setCommit45Busy] = useState(false);
@@ -487,7 +486,6 @@ export default function TodayPage() {
       try {
         const m = await getMetricsOverview();
         setCommitmentStreak(m.commitment_streak?.current ?? 0);
-        setShowupYear(m.showup_year ?? null);
         try {
           setCommit45(await getCommit45Progress());
         } catch {
@@ -781,11 +779,6 @@ export default function TodayPage() {
   const isJan1 = raceY === 2027 && raceM === 1 && raceD === 1;
   const showBedNudge = !startedAt && !isFinished && !protectedToday && istHour >= 10 && istHour < 13;
   const streakLabel = commitmentStreak ? `${commitmentStreak}-day streak` : "No streak yet";
-  // Count-up year tracker: +1 today as soon as anything is validated today,
-  // even before metrics reload (backend counts it on next load).
-  const showupDisplayCount = showupYear
-    ? showupYear.count + (validatedCount > 0 && showupYear.last_date !== todayDate ? 1 : 0)
-    : null;
   const panicTitle =
     panicTier === "critical"
       ? `🔥 ${streakLabel} ends at midnight. Validate DSA by 23:00, or accept the loss and sleep.`
@@ -1263,6 +1256,12 @@ export default function TodayPage() {
             ) : null}
           </div>
 
+          {resolutionText.trim() ? (
+            <p className="mt-2.5 text-[13px] font-semibold italic leading-snug text-violet-700">
+              🎆 {resolutionText}
+            </p>
+          ) : null}
+
           <hr className="mt-6 border-t-2 border-slate-200" />
 
           {/* Mission summary */}
@@ -1308,36 +1307,22 @@ export default function TodayPage() {
             {outcome ? (
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
             ) : null}
-            {panicTier ? (
+            {(!panicTier || panicTier === "calm") && !isFinished && !protectedToday ? (
+              <p className="mt-2.5 text-[12px] font-semibold text-slate-500">
+                🏁 {raceDaysLeft} days to Mar 31 · {dsaRemaining} DSA tasks left · pace ~{racePace}/day
+              </p>
+            ) : null}
+            {showBedNudge ? (
+              <p className="mt-1.5 text-[12px] font-semibold text-amber-700">
+                🛏️ Bath first, then desk. Sleepy? 20-min sofa nap with alarm, never the bed.
+              </p>
+            ) : null}
+            {panicTier && panicTier !== "calm" ? (
               <div aria-live="polite" className={`mt-4 rounded-[16px] border-2 px-4 py-3.5 ${panicBoxCls}`}>
                 <p className={`font-display text-[14px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
                 <p className={`mt-1 text-[12.5px] font-semibold leading-relaxed ${panicSubCls}`}>
                   🏁 {raceDaysLeft} days to Mar 31 ({raceDsaDays} DSA days) · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
                   {commitmentStreak === 0 ? " · finish today fully to start your streak" : ""}
-                </p>
-                {showBedNudge ? (
-                  <p className={`mt-1 text-[11.5px] font-semibold leading-relaxed ${panicSubCls}`}>
-                    🛏️ Bed is for sleep, desk is for work. Bath first, then sit at the desk. Sleepy? 20-min sofa nap plus alarm, never the bed.
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            {showupYear ? (
-              <div className="mt-4 rounded-[16px] border-2 border-violet-200 bg-violet-50 px-4 py-3.5">
-                <p className="font-display text-[14px] font-extrabold text-violet-800">
-                  🎆 {showupYear.year} Resolution
-                </p>
-                <p className="mt-1.5 text-[13.5px] font-semibold leading-relaxed text-slate-700">
-                  {resolutionText.trim() ? (
-                    resolutionText
-                  ) : (
-                    <span className="italic text-slate-500">
-                      Not written yet. Add it in Settings. One honest line is enough.
-                    </span>
-                  )}
-                </p>
-                <p className="mt-1.5 text-[12.5px] font-semibold text-slate-500">
-                  📅 {showupDisplayCount} of {showupYear.goal} days shown up this year
                 </p>
               </div>
             ) : null}
@@ -1384,9 +1369,6 @@ export default function TodayPage() {
                     </span>
                   </div>
                 ))}
-                <p className="mt-2.5 text-[12px] font-medium leading-relaxed text-slate-500">
-                  Tick after solving on TUF. 4 problems unlock daily. ↺ counts only if you rewrote it blank.
-                </p>
               </div>
             ) : null}
             {fakeSafeDsa && !isFinished ? (
@@ -1397,7 +1379,7 @@ export default function TodayPage() {
               </div>
             ) : null}
             {activeEpisodes.length > 0 ? (
-              <div className="mt-4 space-y-1.5 rounded-[14px] border-2 border-rose-200 bg-[#fff5f5] px-4 py-3">
+              <div className="mt-3 space-y-1 rounded-[12px] border border-rose-200 bg-[#fff5f5] px-3.5 py-2.5">
                 {activeEpisodes.map((ep) => {
                   const label =
                     ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
@@ -1417,9 +1399,6 @@ export default function TodayPage() {
                     </p>
                   );
                 })}
-                <p className="text-[11px] font-medium leading-snug text-rose-500">
-                  A clean day = every task validated. Holiday-protected days pause the count.
-                </p>
               </div>
             ) : null}
             {apiError ? (
