@@ -144,21 +144,163 @@ export function currentHeroTask(done: Set<string>): HeroTask | null {
   return HERO_TASKS.find((task) => !done.has(`${task.key}:done`)) ?? null;
 }
 
-/** Communication prompt of the day (rotates by day of year). */
-export const COMM_PROMPTS = [
-  "60-second intro: who you are, why CSE, why AI — out loud, no notes",
-  "Explain HeroRAG to a non-tech person in 2 minutes",
-  "One STAR story from your project: situation, task, action, result",
-  "Explain recursion in simple words, then one real example",
-  "Why should we hire you in 30 seconds? Say it like you mean it",
-  "Describe a bug you fixed: how you found it, what you changed",
-  "Walk through your resume projects without looking at notes",
+/**
+ * Communication Mastery 2027 (owner plan locked 2027-01-02): sliding-window
+ * skill rotation — one skill block of 2-3 days with rising difficulty,
+ * 5m spaced revision of the previous skill, fixed daily structure
+ * 5/10/10/5. Schedule Jan 2-31 below, then the 30-day cycle repeats.
+ * Day 1 drill doubles as the baseline recording for Jan 31 comparison.
+ */
+export interface CommBlock {
+  title: string;
+  days: number;
+  drills: string[];
+}
+
+export const COMM_BLOCKS: CommBlock[] = [
+  {
+    title: "Introducing yourself",
+    days: 3,
+    drills: [
+      "Introduce yourself naturally in 30-45 seconds (social). Record it: this is your baseline.",
+      "Introduce yourself to someone new + answer 2 follow-up questions",
+      "Introduce yourself professionally (class/recruiter) + follow-ups",
+    ],
+  },
+  {
+    title: "Starting and maintaining conversations",
+    days: 3,
+    drills: [
+      "Greetings + ask 3 open questions, respond naturally",
+      "Respond and follow up without abruptly changing the subject",
+      "Sustain a 3-5 minute simulated conversation",
+    ],
+  },
+  {
+    title: "Presentation fundamentals",
+    days: 3,
+    drills: [
+      "Opening: introduce yourself + topic in 60 seconds",
+      "Explain 2-3 points with clear transitions",
+      "Full mini-presentation (2-3m) + conclusion + invite questions",
+    ],
+  },
+  {
+    title: "Integration and baseline review",
+    days: 2,
+    drills: [
+      "Combine intro + conversation + mini presentation in one sitting",
+      "Record baseline tasks; save recordings + short self-review",
+    ],
+  },
+  {
+    title: "Explaining ideas clearly",
+    days: 3,
+    drills: [
+      "Main point + reason + example + conclusion structure",
+      "Explain a technical idea in 2 minutes (e.g. hash map)",
+      "Explain the same idea simply to a non-tech listener",
+    ],
+  },
+  {
+    title: "Listening and asking questions",
+    days: 3,
+    drills: [
+      "Listen, then summarize the point back before responding",
+      "Ask open + clarifying questions, follow up on answers",
+      "Sustain a 5-minute Q&A exchange",
+    ],
+  },
+  {
+    title: "Fluency and word retrieval",
+    days: 3,
+    drills: [
+      "Speak in thought groups; finish sentences, no restarts",
+      "Paraphrase drill: explain around a word you cannot find",
+      "Explain a topic keeping going without searching for perfect words",
+    ],
+  },
+  {
+    title: "Voice and delivery",
+    days: 3,
+    drills: [
+      "Baseline recording: volume, pace, pauses check",
+      "Purposeful pauses + emphasis drill on a short passage",
+      "Repeat the same explanation with improved delivery; compare",
+    ],
+  },
+  {
+    title: "Non-verbal communication",
+    days: 3,
+    drills: [
+      "Posture + eye contact practice, recorded on camera",
+      "Gestures that support meaning while explaining",
+      "Short in-person explanation focusing on presence",
+    ],
+  },
+  {
+    title: "Teamwork and disagreement",
+    days: 3,
+    drills: [
+      "Clarify a shared goal + suggest roles out loud",
+      "Disagree respectfully, with reasons, then converge",
+      "Team scenario role-play + accept feedback",
+    ],
+  },
+  {
+    title: "Monthly assessment",
+    days: 1,
+    drills: [
+      "Repeat baseline tasks; save recordings, rate 1-5, pick next priority in Journal",
+    ],
+  },
 ];
 
-export function commPromptOfDay(date: Date): string {
-  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
-  const dayOfYear = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - start) / 86400000);
-  return COMM_PROMPTS[dayOfYear % COMM_PROMPTS.length];
+export const COMM_STRUCTURE = "5m revise · 10m drill · 10m simulate · 5m feedback + retry";
+const COMM_CYCLE_DAYS = COMM_BLOCKS.reduce((sum, b) => sum + b.days, 0); // 30
+const COMM_START = Date.UTC(2027, 0, 2); // 2 Jan 2027
+
+export interface CommSession {
+  title: string;
+  dayLabel: string;
+  drill: string;
+  revision: string | null;
+  round: number;
+}
+
+export function commSessionOfDay(date: Date): CommSession {
+  const istKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+  const [y, m, d] = istKey.split("-").map(Number);
+  const daysSinceStart = Math.floor((Date.UTC(y, m - 1, d) - COMM_START) / 86400000);
+  const safeDays = Math.max(0, daysSinceStart);
+  const round = Math.floor(safeDays / COMM_CYCLE_DAYS) + 1;
+  let pos = safeDays % COMM_CYCLE_DAYS;
+  let blockIndex = 0;
+  while (blockIndex < COMM_BLOCKS.length - 1 && pos >= COMM_BLOCKS[blockIndex].days) {
+    pos -= COMM_BLOCKS[blockIndex].days;
+    blockIndex += 1;
+  }
+  const block = COMM_BLOCKS[blockIndex];
+  const level = pos === 0 ? "Easy" : pos === block.days - 1 && block.days > 1 ? "Challenging" : "Medium";
+  const previousBlock = COMM_BLOCKS[(blockIndex - 1 + COMM_BLOCKS.length) % COMM_BLOCKS.length];
+  const revision =
+    safeDays === 0
+      ? null
+      : pos > 0
+        ? `Revise (5m): ${block.title}, yesterday's drill from memory`
+        : `Revise (5m): ${previousBlock.title}`;
+  return {
+    title: block.title,
+    dayLabel: `Day ${pos + 1} of ${block.days} · ${level}${round > 1 ? ` · Round ${round}` : ""}`,
+    drill: block.drills[Math.min(pos, block.drills.length - 1)],
+    revision,
+    round,
+  };
 }
 
 /** DSA first-step hint by roadmap module (001-200 in docs/DSA_ROADMAP.md). */

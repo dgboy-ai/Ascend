@@ -49,7 +49,8 @@ import {
 import {
   checkDoneKey,
   checksFor,
-  commPromptOfDay,
+  commSessionOfDay,
+  COMM_STRUCTURE,
   currentAiTopic,
   currentHeroTask,
   dsaHint,
@@ -1546,12 +1547,12 @@ export default function TodayPage() {
                                       };
                 const dsaTaskInfo =
                   isDsa && c.id !== "recovery" ? DSA_TASKS[dsaTaskNum] : undefined;
-                const displaySubtitle =
-                  c.id === "comm"
-                    ? commPromptOfDay(nowTick ?? new Date())
-                    : dsaTaskInfo
-                      ? `${dsaTaskInfo.title} · ${dsaTaskInfo.source}`
-                      : c.subtitle;
+                const commSession = c.id === "comm" ? commSessionOfDay(nowTick ?? new Date()) : null;
+                const displaySubtitle = commSession
+                  ? `${commSession.title} · ${commSession.dayLabel}`
+                  : dsaTaskInfo
+                    ? `${dsaTaskInfo.title} · ${dsaTaskInfo.source}`
+                    : c.subtitle;
                 const underEffort =
                   done &&
                   c.effortMinutes != null &&
@@ -1612,6 +1613,13 @@ export default function TodayPage() {
                       {isDsa && c.id !== "recovery" && !done ? (
                         <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-500">
                           💡 {dsaHint(dsaTaskNum)}
+                        </p>
+                      ) : null}
+                      {commSession && !done ? (
+                        <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-500">
+                          🎯 {commSession.drill}
+                          {commSession.revision ? <span className="block text-slate-400">↺ {commSession.revision}</span> : null}
+                          <span className="block text-slate-400">{COMM_STRUCTURE}</span>
                         </p>
                       ) : null}
                       {c.id === "ai" ? (
