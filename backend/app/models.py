@@ -491,3 +491,13 @@ class AuditEvent(Base):
     entity_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at = ts_col()
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+    id = id_col()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUIDType, ForeignKey("users.id"), nullable=False, index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    p256dh: Mapped[str] = mapped_column(Text, nullable=False)
+    auth: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at = ts_col()

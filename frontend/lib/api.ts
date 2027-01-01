@@ -586,3 +586,13 @@ export function resetFresh(password: string): Promise<unknown> {
 export function logout(): Promise<unknown> {
   return request("/auth/logout", "POST", {});
 }
+
+export function getVapidPublicKey(): Promise<{ public_key: string }> {
+  return request("/push/vapid-public-key", "GET");
+}
+export function subscribePush(sub: { endpoint: string; p256dh: string; auth: string }): Promise<{ ok: boolean }> {
+  return request("/push/subscriptions", "POST", sub);
+}
+export function unsubscribePush(): Promise<{ ok: boolean }> {
+  return request("/push/subscriptions", "DELETE");
+}

@@ -244,10 +244,42 @@ def process_due_notifications(db: Session, now: datetime,
             note.state = "delivered"
             note.delivered_at = services.now_utc()
             counts["delivered"] += 1
+            _send_web_push(db, note.user_id, payload)
         else:
             counts["failed"] += 1
     db.flush()
     return counts
+
+
+def _send_web_push(db: Session, user_id, payload: dict) -> None:
+    import json
+    from .config import get_settings
+    cfg = get_settings()
+    if not cfg.vapid_private_key or not cfg.vapid_public_key:
+        return
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        return
+    subs = db.scalars(select(models.PushSubscription).where(
+        models.PushSubscription.user_id == user_id)).all()
+    if not subs:
+        return
+    body = json.dumps({"title": payload["title"], "body": payload["body"], "url": "/"})
+    claims = {"sub": cfg.vapid_subject or "mailto:admin@ascend.local"}
+    for sub in subs:
+        try:
+            webpush(
+                subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+                data=body,
+                vapid_private_key=cfg.vapid_private_key,
+                vapid_claims=claims,
+            )
+        except WebPushException as exc:
+            if exc.response is not None and exc.response.status_code in (404, 410):
+                db.delete(sub)
+        except Exception:
+            pass
 
 
 def in_app_deliver(payload: dict) -> bool:

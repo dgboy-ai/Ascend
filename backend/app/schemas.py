@@ -307,3 +307,9 @@ def outcome_for(validated: int, total: int) -> str:
     if validated == total:
         return "fully_fulfilled"
     return "partially_fulfilled"
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    p256dh: str
+    auth: str

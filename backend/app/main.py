@@ -976,6 +976,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db.commit()
         return {"ok": True, "unread_count": 0}
 
+    @app.get("/push/vapid-public-key")
+    def push_vapid_key(user: models.User = Depends(current_user)) -> dict:
+        return {"public_key": settings.vapid_public_key}
+
+    @app.post("/push/subscriptions")
+    def push_subscribe(body: PushSubscriptionIn,
+                       user: models.User = Depends(current_user),
+                       db: Session = Depends(get_db),
+                       _: None = Depends(require_mutation_header)) -> dict:
+        existing = db.scalar(select(models.PushSubscription).where(
+            models.PushSubscription.endpoint == body.endpoint))
+        if existing is not None:
+            existing.user_id = user.id
+            existing.p256dh = body.p256dh
+            existing.auth = body.auth
+        else:
+            db.add(models.PushSubscription(
+                user_id=user.id,
+                endpoint=body.endpoint,
+                p256dh=body.p256dh,
+                auth=body.auth,
+            ))
+        db.commit()
+        return {"ok": True}
+
+    @app.delete("/push/subscriptions")
+    def push_unsubscribe(user: models.User = Depends(current_user),
+                         db: Session = Depends(get_db),
+                         _: None = Depends(require_mutation_header)) -> dict:
+        rows = db.scalars(select(models.PushSubscription).where(
+            models.PushSubscription.user_id == user.id)).all()
+        for r in rows:
+            db.delete(r)
+        db.commit()
+        return {"ok": True}
+
     # ---------------------------------------------------------------- Commit45 self-report
     @app.get("/commit45/progress")
     def commit45_progress_route(user: models.User = Depends(current_user),

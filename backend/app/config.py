@@ -45,6 +45,9 @@ class Settings:
     # Invite-only registration cap (owner + friend by default). Raise via
     # ASCEND_MAX_USERS if the circle ever grows; never public signup.
     max_users: int = 2
+    vapid_subject: str = ""
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -75,6 +78,9 @@ class Settings:
             ).lower()
             in {"1", "true", "yes"},
             max_users=max(1, int(os.environ.get("ASCEND_MAX_USERS", "2") or 2)),
+            vapid_subject=os.environ.get("VAPID_SUBJECT", ""),
+            vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY", ""),
+            vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY", ""),
         )
 
 
