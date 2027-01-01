@@ -39,10 +39,9 @@ def upgrade() -> None:
                       sa.Column("weekday_minutes", sa.JSON(), nullable=True))
     # Data updates scoped by campaign slug via campaigns/seasons joins.
     base = (
-        "FROM season_campaigns sc "
-        "JOIN campaigns c ON c.id = sc.campaign_id "
-        "JOIN seasons s ON s.id = sc.season_id "
-        "WHERE s.status IN ('active', 'planned') AND c.slug = "
+        "FROM campaigns c, seasons s "
+        "WHERE c.id = sc.campaign_id AND s.id = sc.season_id "
+        "AND s.status IN ('active', 'planned') AND c.slug = "
     )
     op.execute(
         "UPDATE season_campaigns sc SET scheduled_days = sc.scheduled_days | 32, "
@@ -61,10 +60,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     bind = op.get_bind()
     base = (
-        "FROM season_campaigns sc "
-        "JOIN campaigns c ON c.id = sc.campaign_id "
-        "JOIN seasons s ON s.id = sc.season_id "
-        "WHERE s.status IN ('active', 'planned') AND c.slug = "
+        "FROM campaigns c, seasons s "
+        "WHERE c.id = sc.campaign_id AND s.id = sc.season_id "
+        "AND s.status IN ('active', 'planned') AND c.slug = "
     )
     op.execute("UPDATE season_campaigns sc SET scheduled_days = sc.scheduled_days & ~32 "
                + base + "'project-inventory'")
