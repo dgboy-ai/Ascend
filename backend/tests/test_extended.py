@@ -472,12 +472,44 @@ def test_week_review_and_new_year_resolution_delivery(client):
         worker.process_due_notifications(
             db, services._ist_midnight_utc(_date(2027, 1, 1)) + timedelta(hours=10), deliver)
         assert "new_year_resolution" in delivered
-        assert "DSA tasks left" in delivered["new_year_resolution"]["body"]
+        assert "DSA left:" in delivered["new_year_resolution"]["body"]
         # Sunday week review delivers that Sunday evening.
         worker.process_due_notifications(
             db, services._ist_midnight_utc(_date(2027, 1, 3)) + timedelta(hours=18), deliver)
         assert "week_review" in delivered
         assert "showed up 0/6" in delivered["week_review"]["body"]
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_streak_risk_payload_is_critical_with_today_url(client):
+    from app import worker
+
+    register(client)
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        today = services.today_ist()
+        mission, od, season, day = services.ensure_today(db, user)
+        mission.state = "in_progress"
+        db.flush()
+        db.add(models.Notification(
+            user_id=user.id, operational_date=day, kind="streak_risk_reminder",
+            state="pending", title="x", body="y", payload={},
+            scheduled_for=services._ist_midnight_utc(day) + timedelta(hours=21, minutes=45)))
+        db.flush()
+        delivered = []
+        worker.process_due_notifications(
+            db, services._ist_midnight_utc(day) + timedelta(hours=22),
+            lambda p: delivered.append(p) or True)
+        assert len(delivered) == 1
+        payload = delivered[0]
+        assert payload["kind"] == "streak_risk_reminder"
+        assert payload["category"] == "critical"
+        assert payload["url"] == "/"
+        assert payload["tag"] == "streak_risk_reminder"
+        assert "Validate DSA by 23:00" in payload["body"]
         db.commit()
     finally:
         db.close()

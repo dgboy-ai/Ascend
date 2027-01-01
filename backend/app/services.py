@@ -1415,7 +1415,7 @@ def notify_event(db: Session, user_id: uuid.UUID, day: date, kind: str,
     try:
         from .worker import _send_web_push
 
-        _send_web_push(db, user_id, {"title": title, "body": body})
+        _send_web_push(db, user_id, {"title": title, "body": body, "kind": kind})
     except Exception as exc:  # push must never break the host mutation
         print(f"[notify_event] web push failed for user {user_id}: {exc!r}")
     return note

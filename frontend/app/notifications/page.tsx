@@ -19,6 +19,55 @@ import {
   type NotificationPayload,
 } from "@/lib/api";
 
+type NotifCategory = "critical" | "warning" | "reminder" | "win" | "info";
+
+function categoryFor(kind: string): NotifCategory {
+  const k = typeof kind === "string" ? kind : "";
+  if (k.includes("streak")) return "critical";
+  if (k.includes("unfinished") || k.includes("dsa_pending")) return "warning";
+  if (k.includes("fully_fulfilled") || k.includes("fulfilled")) return "win";
+  if (k.includes("protection") || k.includes("new_year")) return "info";
+  return "reminder";
+}
+
+const CATEGORY_STYLE: Record<NotifCategory, { chip: string; label: string; border: string }> = {
+  critical: {
+    chip: "border-red-300 bg-red-50 text-red-700",
+    label: "Critical",
+    border: "border-red-300 shadow-[0_0_18px_rgba(244,63,94,0.35)]",
+  },
+  warning: {
+    chip: "border-amber-300 bg-amber-50 text-amber-700",
+    label: "Warning",
+    border: "border-amber-300",
+  },
+  reminder: {
+    chip: "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]",
+    label: "Reminder",
+    border: "",
+  },
+  win: {
+    chip: "border-emerald-300 bg-emerald-50 text-emerald-700",
+    label: "Win",
+    border: "border-emerald-300",
+  },
+  info: {
+    chip: "border-violet-200 bg-violet-50 text-violet-700",
+    label: "Info",
+    border: "border-violet-200",
+  },
+};
+
+function istTimeLabel(iso: string | null): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+}
+
 function kindTile(kind: string): { bg: string; glyph: string } {
   const k = typeof kind === "string" ? kind : "";
   if (k.includes("unstarted")) return { bg: "bg-[#e8f0fe] text-[#2456e6]", glyph: "▶" };
@@ -151,30 +200,45 @@ export default function NotificationsPage() {
         ) : (
           rows.map((note) => {
             const tile = kindTile(note.kind);
+            const category = categoryFor(note.kind);
+            const cat = CATEGORY_STYLE[category];
             const unreadRow = !note.read_at;
+            const when = istTimeLabel(note.delivered_at ?? note.scheduled_for);
             return (
               <button
                 key={note.id}
                 type="button"
                 onClick={() => void openItem(note)}
                 className={`flex w-full items-start gap-3 rounded-[18px] border-2 px-4 py-3.5 text-left shadow-[0_4px_14px_rgba(15,23,42,0.05)] ${
-                  unreadRow ? "border-[#c7dbff] bg-[#f5f9ff]" : "border-slate-200 bg-white"
+                  category === "critical"
+                    ? `border-red-300 bg-red-50/60 shadow-[0_0_18px_rgba(244,63,94,0.35)]`
+                    : unreadRow
+                      ? `bg-[#f5f9ff] ${cat.border || "border-[#c7dbff]"}`
+                      : `bg-white ${cat.border || "border-slate-200"}`
                 }`}
               >
                 <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-[12px] text-[16px] font-extrabold ${tile.bg}`}>
                   {tile.glyph}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2">
-                    <span className="truncate font-display text-[14.5px] font-extrabold text-[#102243]">{note.title || note.kind}</span>
-                    {unreadRow ? <span aria-label="Unread" className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2456e6]" /> : null}
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-display text-[14.5px] font-extrabold text-[#102243]">{note.title || note.kind}</span>
+                    <span className={`inline-block rounded-full border px-1.5 py-[1px] text-[9.5px] font-extrabold uppercase tracking-wide ${cat.chip}`}>
+                      {cat.label}
+                    </span>
+                    {unreadRow ? (
+                      <span
+                        aria-label="Unread"
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${category === "critical" ? "animate-pulse bg-red-500" : "bg-[#2456e6]"}`}
+                      />
+                    ) : null}
                   </span>
                   {note.body ? (
                     <span className="mt-0.5 block break-words text-[13px] font-medium leading-relaxed text-slate-500">{note.body}</span>
                   ) : null}
                   <span className="mt-1 block text-[11px] font-semibold text-slate-400">
                     {note.operational_date}
-                    {note.state ? ` · ${note.state}` : ""}
+                    {when ? ` · ${when}` : ""}
                   </span>
                 </span>
               </button>

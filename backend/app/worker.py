@@ -156,11 +156,42 @@ def _is_relevant(note, mission, assigns, now) -> bool:
     return True  # unknown/future kinds pass through
 
 
+# Category + tap-target per kind (notification format standard 2027-01-02):
+# critical = red glow, warning = amber, reminder = blue, win = green, info = violet.
+CATEGORY_BY_KIND = {
+    "streak_risk_reminder": "critical",
+    "unfinished_reminder": "warning",
+    "dsa_pending_reminder": "warning",
+    "unstarted_reminder": "reminder",
+    "next_day_reminder": "reminder",
+    "week_review": "reminder",
+    "late_night_test": "reminder",
+    "day_fully_fulfilled": "win",
+    "protection_active": "info",
+    "new_year_resolution": "info",
+}
+
+URL_BY_KIND = {
+    "week_review": "/monitor",
+    "day_fully_fulfilled": "/monitor",
+    "protection_active": "/settings",
+}
+
+
+def category_for(kind: str | None) -> str:
+    return CATEGORY_BY_KIND.get(kind or "", "reminder")
+
+
+def url_for(kind: str | None) -> str:
+    return URL_BY_KIND.get(kind or "", "/")
+
+
 def _live_copy(db: Session, note, mission, assigns):
     """Real, contextual title/body from the mission as it stands at delivery
-    (remaining tasks, DSA task number) — replaces schedule-time placeholders."""
+    (remaining tasks, DSA task number) — replaces schedule-time placeholders.
+    Format: emoji title (short), body = one action + one reason, <=110 chars."""
     if note.kind == "next_day_reminder":
-        return ("Tomorrow's mission unlocks at midnight",
+        return ("🌅 Tomorrow unlocks at midnight",
                 "DSA sprint first thing tomorrow. Sleep on time tonight.")
     if note.kind == "week_review":
         # operational_date is the Sunday; count show-up days Mon-Sat before it.
@@ -177,17 +208,15 @@ def _live_copy(db: Session, note, mission, assigns):
         ).all()
         shown = len({d for (d,) in rows})
         return ("📊 Week review",
-                f"This week: showed up {shown}/6 days (Mon–Sat). "
-                f"Tomorrow starts a new week — DSA 25-minute sprint first thing.")
+                f"This week: showed up {shown}/6 days. Tomorrow: DSA sprint first.")
     if note.kind == "new_year_resolution":
         showup = services._showup_year(db, note.user_id, note.operational_date)
         row = services.get_settings_row(db, note.user_id)
         task_num = getattr(row, "dsa_current_task_num", 1) or 1
         remaining = max(0, 201 - task_num)
         return ("🎆 Happy New Year — your resolution",
-                f"Show up daily in {showup['year']}: {showup['count']}/{showup['goal']} days so far "
-                f"· DSA tasks left: {remaining} · first move today: 25-minute DSA sprint "
-                f"on Task {task_num:03d}.")
+                f"Show up daily in {showup['year']}: {showup['count']}/{showup['goal']} so far. "
+                f"DSA left: {remaining}. First move: 25m sprint Task {task_num:03d}.")
     if mission is None:
         return None
     total = len(assigns)
@@ -195,21 +224,20 @@ def _live_copy(db: Session, note, mission, assigns):
     if note.kind == "unstarted_reminder":
         row = services.get_settings_row(db, note.user_id)
         task_num = getattr(row, "dsa_current_task_num", 1) or 1
-        return ("Today hasn't started",
-                f"Start today's mission — {total} tasks waiting. "
-                f"DSA first: 25-minute sprint on Task {task_num:03d}.")
+        return ("▶️ Today hasn't started",
+                f"Start today's mission: {total} tasks waiting. "
+                f"DSA first: 25m sprint on Task {task_num:03d}.")
     if note.kind == "dsa_pending_reminder":
         return ("🎯 DSA still pending",
-                "DSA Mastery is not validated yet. 25-minute sprint now — midnight deadline.")
+                "DSA not validated yet. 25m sprint now, deadline midnight.")
     if note.kind == "unfinished_reminder":
         names = ", ".join(a.campaign_title for a in remaining[:3])
         suffix = f": {names}" if names else ""
-        return ("Mission still in progress",
-                f"{len(remaining)} of {total} commitments left today{suffix}.")
+        return ("◷ Mission still in progress",
+                f"{len(remaining)} of {total} left today{suffix}. Finish before day end.")
     if note.kind == "streak_risk_reminder":
         return ("🔥 Streak dies at midnight",
-                f"Validate DSA by 23:00 or accept the loss and sleep. "
-                f"{len(remaining)} task(s) still left.")
+                f"Validate DSA by 23:00 or sleep. {len(remaining)} left.")
     return None
 
 
@@ -239,6 +267,8 @@ def process_due_notifications(db: Session, now: datetime,
             "id": str(note.id), "kind": note.kind, "title": note.title,
             "body": note.body, "operational_date": note.operational_date.isoformat(),
             "user_id": str(note.user_id),
+            "category": category_for(note.kind), "url": url_for(note.kind),
+            "tag": note.kind,
         }
         if deliver(payload):
             note.state = "delivered"
@@ -265,7 +295,12 @@ def _send_web_push(db: Session, user_id, payload: dict) -> None:
         models.PushSubscription.user_id == user_id)).all()
     if not subs:
         return
-    body = json.dumps({"title": payload["title"], "body": payload["body"], "url": "/"})
+    body = json.dumps({
+        "title": payload["title"], "body": payload["body"],
+        "url": payload.get("url") or url_for(payload.get("kind")),
+        "tag": payload.get("tag") or payload.get("kind") or "ascend",
+        "category": payload.get("category") or category_for(payload.get("kind")),
+    })
     claims = {"sub": cfg.vapid_subject or "mailto:admin@ascend.local"}
     for sub in subs:
         try:
