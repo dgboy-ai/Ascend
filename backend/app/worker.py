@@ -310,13 +310,19 @@ def _send_web_push(db: Session, user_id, payload: dict) -> None:
     claims = {"sub": subject}
     for sub in subs:
         try:
-            webpush(
+            # Urgency high + long TTL: default (ttl=0, normal priority) lets
+            # Android Doze defer delivery until the phone is next used, which
+            # looks like "nothing arrives until I open the app".
+            resp = webpush(
                 subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh.strip(), "auth": sub.auth.strip()}},
                 data=body,
                 vapid_private_key=cfg.vapid_private_key.strip(),
                 vapid_claims=claims,
+                ttl=86400,
+                headers={"Urgency": "high"},
             )
-            print(f"[webpush] sent {payload.get('kind')} to user {user_id} endpoint={sub.endpoint[:48]}...")
+            status = getattr(resp, "status_code", "?")
+            print(f"[webpush] sent {payload.get('kind')} status={status} to user {user_id} endpoint={sub.endpoint[:48]}...")
         except WebPushException as exc:
             status = exc.response.status_code if exc.response is not None else None
             detail = ""
