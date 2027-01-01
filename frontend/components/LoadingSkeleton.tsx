@@ -82,7 +82,7 @@ export function SkeletonFormFields({ count = 3 }: { count?: number }) {
 export function PageSplash({ label = "Loading" }: { label?: string }) {
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-      <div className="flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] px-6 py-10 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+      <div className="ascend-bg-pattern flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 px-6 py-10 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         <div role="status" aria-label={label} className="flex flex-1 flex-col items-center justify-center">
           <AscendSpinner size={84} />
           <p className="mt-5 bg-gradient-to-r from-[#12275a] to-[#2456e6] bg-clip-text font-display text-[26px] font-extrabold tracking-[-0.02em] text-transparent" aria-hidden>

@@ -33,6 +33,8 @@ import {
   getUserSettings,
   getCommit45Progress,
   patchCommit45Day,
+  getAiTopicsProgress,
+  patchAiTopicCheck,
   startToday,
   submitAttempt,
   getMetricsOverview,
@@ -44,6 +46,14 @@ import {
   type TodayAssignment,
   type TodayPayload,
 } from "@/lib/api";
+import {
+  checkDoneKey,
+  checksFor,
+  commPromptOfDay,
+  currentAiTopic,
+  currentHeroTask,
+  dsaHint,
+} from "@/lib/aiTopics";
 
 /*
  * Page 1 — Today (Home), built to the reviewed reference (docs/design IMG-TODAY-01/02)
@@ -338,6 +348,8 @@ export default function TodayPage() {
   const [resolutionText, setResolutionText] = useState("");
   const [commit45, setCommit45] = useState<Commit45Progress | null>(null);
   const [commit45Busy, setCommit45Busy] = useState(false);
+  const [aiDone, setAiDone] = useState<Set<string>>(new Set());
+  const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
   const [activeEpisodes, setActiveEpisodes] = useState<MetricsOverview["active_episodes"]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
@@ -490,6 +502,12 @@ export default function TodayPage() {
           setCommit45(await getCommit45Progress());
         } catch {
           /* Commit45 card simply stays hidden */
+        }
+        try {
+          const topics = await getAiTopicsProgress();
+          setAiDone(new Set(Array.isArray(topics.done) ? topics.done : []));
+        } catch {
+          /* AI topic chips simply stay unticked */
         }
         setActiveEpisodes(Array.isArray(m.active_episodes) ? m.active_episodes : []);
       } catch {
@@ -855,6 +873,30 @@ export default function TodayPage() {
     }
   }
 
+  const aiTopic = currentAiTopic(aiDone);
+  const heroTask = currentHeroTask(aiDone);
+
+  async function toggleAiCheck(topicKey: string, checkLabel: string) {
+    const doneKey = checkDoneKey(topicKey, checkLabel);
+    if (aiBusyKey) return;
+    const nextDone = !aiDone.has(doneKey);
+    const optimistic = new Set(aiDone);
+    if (nextDone) optimistic.add(doneKey);
+    else optimistic.delete(doneKey);
+    setAiDone(optimistic);
+    setAiBusyKey(doneKey);
+    try {
+      const saved = await patchAiTopicCheck(topicKey, checkLabel.toLowerCase(), nextDone);
+      setAiDone(new Set(saved.done));
+      setApiError(null);
+    } catch (err) {
+      setAiDone(aiDone);
+      setApiError(errorInfo(err, "Could not save the topic check.").message);
+    } finally {
+      setAiBusyKey(null);
+    }
+  }
+
   const incompleteNames = commitments.filter((c) => !validated[c.id]).map((c) => c.title);
   const incompleteText =
     incompleteNames.length === 1
@@ -1115,7 +1157,7 @@ export default function TodayPage() {
   if (bootstrapError) {
     return (
       <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
           <SiteHeader />
           <ErrorStateFull
             info={bootstrapError}
@@ -1136,7 +1178,7 @@ export default function TodayPage() {
   if (seasonStartsOn) {
     return (
       <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
           <SiteHeader />
           <main className="flex flex-1 flex-col items-center justify-center px-5 pb-24 text-center">
             <p className="font-display text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
@@ -1165,7 +1207,7 @@ export default function TodayPage() {
     ];
     return (
       <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
           <SiteHeader />
           <main className="flex flex-1 flex-col px-5 pb-32 pt-8">
             <p className="font-display text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
@@ -1209,7 +1251,7 @@ export default function TodayPage() {
 
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+      <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         <SiteHeader />
         <main className="flex-1 px-5 pb-32">
           {protectedToday ? (
@@ -1265,30 +1307,30 @@ export default function TodayPage() {
           <hr className="mt-6 border-t-2 border-slate-200" />
 
           {/* Mission summary */}
-          <section className="mt-5">
+          <div className="mt-5 rounded-[24px] bg-gradient-to-r from-blue-400 via-indigo-400 to-violet-400 p-[1.5px] shadow-[0_10px_28px_rgba(36,86,230,0.15)]">
+          <section className="rounded-[22.5px] bg-white p-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-[19px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Today’s mission</h2>
-              <span className={`inline-flex items-center gap-1.5 rounded-full border-2 border-slate-200/70 px-3 py-1 text-[13px] font-semibold ${statePill.classes}`}>
+              <h2 className="font-display text-[18px] font-extrabold leading-[1.25] tracking-[-0.01em] text-[#0b1b3a]">Today’s mission</h2>
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-bold shadow-xs ${statePill.classes}`}>
                 {startedAt && !isFinished ? <span className="h-1.5 w-1.5 rounded-full bg-[#22a06b]" /> : null}
                 {statePill.label}
               </span>
             </div>
 
-            <div className="mt-4 flex items-stretch">
-              <div className="flex-1">
-                <p className="font-display text-[27px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.015em] text-[#0b1b3a]">{formatElapsed(plannedTotalMinutes)}</p>
-                <p className="mt-1.5 text-[10.5px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Planned effort</p>
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              <div className="rounded-[14px] border border-slate-200/70 bg-gradient-to-br from-slate-50 to-white px-3.5 py-2.5">
+                <p style={{ fontFamily: "var(--font-mono-task), monospace" }} className="text-[23px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.02em] text-[#0b1b3a]">{formatElapsed(plannedTotalMinutes)}</p>
+                <p className="mt-1 text-[10px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Planned effort</p>
               </div>
-              <div className="mx-1 w-[2px] rounded bg-slate-200" aria-hidden />
-              <div className="flex-1 pl-4">
-                <p className="font-display text-[27px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.015em] text-[#0b1b3a]">
+              <div className="rounded-[14px] border border-blue-100/80 bg-gradient-to-br from-blue-50/50 to-white px-3.5 py-2.5">
+                <p style={{ fontFamily: "var(--font-mono-task), monospace" }} className="text-[23px] font-extrabold tabular-nums leading-[1.15] tracking-[-0.02em] text-[#0b1b3a]">
                   {validatedCount}/{assigned}
                 </p>
-                <p className="mt-1.5 text-[10.5px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Commitments</p>
+                <p className="mt-1 text-[10px] font-bold uppercase leading-[1.3] tracking-[0.09em] text-slate-400">Commitments</p>
               </div>
             </div>
 
-            <div className="mt-4 flex items-center gap-3">
+            <div className="mt-3.5 flex items-center gap-3">
               <div
                 role="progressbar"
                 aria-valuenow={assigned ? Math.round((validatedCount / assigned) * 100) : 0}
@@ -1302,13 +1344,13 @@ export default function TodayPage() {
                   style={{ width: `${assigned ? (validatedCount / assigned) * 100 : 0}%` }}
                 />
               </div>
-              <span className="whitespace-nowrap font-display text-[13px] font-bold tabular-nums text-slate-600">{percent} complete</span>
+              <span className="whitespace-nowrap font-display text-[12.5px] font-extrabold tabular-nums text-slate-600">{percent} complete</span>
             </div>
             {outcome ? (
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
             ) : null}
             {(!panicTier || panicTier === "calm") && !isFinished && !protectedToday ? (
-              <p className="mt-2.5 text-[12px] font-semibold text-slate-500">
+              <p className="mt-3 rounded-[10px] bg-slate-50 px-3 py-2 text-[12px] font-semibold text-slate-500">
                 🏁 {raceDaysLeft} days to Mar 31 · {dsaRemaining} DSA tasks left · pace ~{racePace}/day
               </p>
             ) : null}
@@ -1327,49 +1369,49 @@ export default function TodayPage() {
               </div>
             ) : null}
             {commit45 && commit45DayNum !== null && commit45DayNum >= 1 && commit45DayNum <= 45 ? (
-              <div className="mt-4 rounded-[16px] border-2 border-orange-200 bg-orange-50 px-4 py-3.5">
-                <div className="flex items-center justify-between">
-                  <p className="font-display text-[14px] font-extrabold text-orange-800">
-                    🏃 Commit45 · Day {commit45DayNum} of 45
-                  </p>
-                  <span className="font-display text-[12.5px] font-extrabold tabular-nums text-orange-700">
-                    {commit45.total_done} of 180 done
+              <details className="mt-3 rounded-[14px] border border-orange-200/80 bg-orange-50/70 px-3.5 py-2.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 whitespace-nowrap text-[12px] font-bold text-orange-900">
+                  <span>🏃 Commit45 · Day {commit45DayNum}/45</span>
+                  <span className="shrink-0 font-display text-[11.5px] font-extrabold tabular-nums text-orange-700">
+                    {commit45.total_done}/180 · log ▾
                   </span>
-                </div>
-                {(
-                  [
-                    ["self", "✓ Solved myself", commit45Self],
-                    ["learned", "↺ Learned (video + rewrite)", commit45Learned],
-                  ] as const
-                ).map(([kind, label, value]) => (
-                  <div key={kind} className="mt-2.5 flex items-center justify-between">
-                    <span className="text-[13.5px] font-bold text-slate-700">{label}</span>
-                    <span className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`One less ${label}`}
-                        disabled={commit45Busy || value <= 0}
-                        onClick={() => void adjustCommit45(kind, -1)}
-                        className="grid h-10 w-10 place-items-center rounded-xl border-2 border-orange-300 bg-white font-display text-[17px] font-extrabold text-orange-700 disabled:opacity-40"
-                      >
-                        −
-                      </button>
-                      <span className="w-7 text-center font-display text-[15px] font-extrabold tabular-nums text-[#102243]">
-                        {value}
+                </summary>
+                <div className="mt-2.5 border-t border-orange-200/60 pt-2">
+                  {(
+                    [
+                      ["self", "✓ Solved myself", commit45Self],
+                      ["learned", "↺ Learned (video + rewrite)", commit45Learned],
+                    ] as const
+                  ).map(([kind, label, value]) => (
+                    <div key={kind} className="mt-2 flex items-center justify-between">
+                      <span className="text-[13px] font-semibold text-slate-700">{label}</span>
+                      <span className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`One less ${label}`}
+                          disabled={commit45Busy || value <= 0}
+                          onClick={() => void adjustCommit45(kind, -1)}
+                          className="grid h-9 w-9 place-items-center rounded-xl border border-orange-300 bg-white font-display text-[16px] font-extrabold text-orange-700 disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <span className="w-6 text-center font-display text-[14px] font-extrabold tabular-nums text-[#102243]">
+                          {value}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`One more ${label}`}
+                          disabled={commit45Busy || commit45Self + commit45Learned >= 4}
+                          onClick={() => void adjustCommit45(kind, 1)}
+                          className="grid h-9 w-9 place-items-center rounded-xl border border-orange-300 bg-white font-display text-[16px] font-extrabold text-orange-700 disabled:opacity-40"
+                        >
+                          +
+                        </button>
                       </span>
-                      <button
-                        type="button"
-                        aria-label={`One more ${label}`}
-                        disabled={commit45Busy || commit45Self + commit45Learned >= 4}
-                        onClick={() => void adjustCommit45(kind, 1)}
-                        className="grid h-10 w-10 place-items-center rounded-xl border-2 border-orange-300 bg-white font-display text-[17px] font-extrabold text-orange-700 disabled:opacity-40"
-                      >
-                        +
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
             ) : null}
             {fakeSafeDsa && !isFinished ? (
               <div className="mt-4 rounded-[14px] border-2 border-amber-200 bg-[#fff9ec] px-4 py-3">
@@ -1379,27 +1421,33 @@ export default function TodayPage() {
               </div>
             ) : null}
             {activeEpisodes.length > 0 ? (
-              <div className="mt-3 space-y-1 rounded-[12px] border border-rose-200 bg-[#fff5f5] px-3.5 py-2.5">
-                {activeEpisodes.map((ep) => {
-                  const label =
-                    ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
-                      ep.trigger_type
-                    ] ?? ep.trigger_type;
-                  const req = ep.required_consecutive_fully_fulfilled ?? 0;
-                  const progress = Math.min(commitmentStreak ?? 0, req);
-                  const remaining = Math.max(0, req - progress);
-                  return (
-                    <p key={ep.id} className="text-[12.5px] font-bold leading-snug text-rose-700">
-                      ⚠️ {label}: {progress} of {req} clean day{req === 1 ? "" : "s"} done.{" "}
-                      {remaining === 0
-                        ? "done!"
-                        : remaining === 1
-                          ? "finish fully today to turn it off."
-                          : `${remaining} more fully-finished days to turn it off (today counts).`}
-                    </p>
-                  );
-                })}
-              </div>
+              <details className="mt-2.5 rounded-[14px] border border-amber-200/80 bg-[#fffaf0] px-3.5 py-2.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-[12.5px] font-bold text-amber-900">
+                  <span>⚠️ {activeEpisodes.length} active accountability {activeEpisodes.length === 1 ? "notice" : "notices"}</span>
+                  <span className="text-[11.5px] font-semibold text-amber-700">details ▾</span>
+                </summary>
+                <div className="mt-2 space-y-1 border-t border-amber-200/60 pt-2">
+                  {activeEpisodes.map((ep) => {
+                    const label =
+                      ({ warning: "Warning", accountability: "Accountability", checkpoint_recovery: "Checkpoint Recovery" } as Record<string, string>)[
+                        ep.trigger_type
+                      ] ?? ep.trigger_type;
+                    const req = ep.required_consecutive_fully_fulfilled ?? 0;
+                    const progress = Math.min(commitmentStreak ?? 0, req);
+                    const remaining = Math.max(0, req - progress);
+                    return (
+                      <p key={ep.id} className="text-[12px] font-semibold leading-snug text-amber-900">
+                        • {label}: {progress} of {req} clean day{req === 1 ? "" : "s"} done.{" "}
+                        {remaining === 0
+                          ? "done!"
+                          : remaining === 1
+                            ? "finish fully today to turn it off."
+                            : `${remaining} more fully-finished days to turn it off (today counts).`}
+                      </p>
+                    );
+                  })}
+                </div>
+              </details>
             ) : null}
             {apiError ? (
               <div className="mt-3">
@@ -1424,6 +1472,7 @@ export default function TodayPage() {
               </div>
             ) : null}
           </section>
+          </div>
 
           {/* Commitments */}
           <section className="mt-8">
@@ -1440,30 +1489,98 @@ export default function TodayPage() {
                         : Math.max(0, Math.floor((nowTick.getTime() - Date.parse(c.focusStartedAt)) / 60000)))
                     : null;
                 const isDsa = isDsaCommitment(c);
+                const lowerTitle = c.title.toLowerCase();
+                const taskTheme = isDsa
+                  ? {
+                      ring: "bg-gradient-to-r from-rose-400 via-rose-300 to-orange-300 shadow-[0_8px_24px_rgba(244,63,94,0.18)]",
+                      duration: "bg-rose-50 text-rose-700 border-rose-200/80",
+                    }
+                  : c.id === "ai" || lowerTitle.includes("ai engineering")
+                    ? {
+                        ring: "bg-gradient-to-r from-violet-400 via-purple-300 to-fuchsia-300 shadow-[0_8px_22px_rgba(139,92,246,0.14)]",
+                        duration: "bg-violet-50 text-violet-700 border-violet-200/80",
+                      }
+                    : c.id === "projects" || lowerTitle.includes("herorag") || lowerTitle.includes("project")
+                      ? {
+                          ring: "bg-gradient-to-r from-indigo-400 via-blue-300 to-sky-300 shadow-[0_8px_22px_rgba(99,102,241,0.14)]",
+                          duration: "bg-indigo-50 text-indigo-700 border-indigo-200/80",
+                        }
+                      : c.id === "communication" || lowerTitle.includes("communication")
+                        ? {
+                            ring: "bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 shadow-[0_8px_22px_rgba(16,185,129,0.14)]",
+                            duration: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
+                          }
+                        : c.id === "core_cs" || lowerTitle.includes("aptitude") || lowerTitle.includes("core cs")
+                          ? {
+                              ring: "bg-gradient-to-r from-amber-400 via-orange-300 to-yellow-300 shadow-[0_8px_22px_rgba(245,158,11,0.15)]",
+                              duration: "bg-amber-50 text-amber-800 border-amber-200/80",
+                            }
+                          : c.id === "foundation" || lowerTitle.includes("foundation")
+                            ? {
+                                ring: "bg-gradient-to-r from-blue-400 via-sky-300 to-cyan-300 shadow-[0_8px_22px_rgba(59,130,246,0.14)]",
+                                duration: "bg-blue-50 text-blue-700 border-blue-200/80",
+                              }
+                            : c.id === "software" || lowerTitle.includes("amazon")
+                              ? {
+                                  ring: "bg-gradient-to-r from-purple-400 via-indigo-300 to-violet-300 shadow-[0_8px_22px_rgba(168,85,247,0.14)]",
+                                  duration: "bg-purple-50 text-purple-700 border-purple-200/80",
+                                }
+                              : c.id === "aws" || lowerTitle.includes("aws") || lowerTitle.includes("cloud")
+                                ? {
+                                    ring: "bg-gradient-to-r from-sky-400 via-cyan-300 to-teal-300 shadow-[0_8px_22px_rgba(14,165,233,0.14)]",
+                                    duration: "bg-sky-50 text-sky-700 border-sky-200/80",
+                                  }
+                                : c.id === "ai_assisted" || lowerTitle.includes("ai-assisted")
+                                  ? {
+                                      ring: "bg-gradient-to-r from-fuchsia-400 via-pink-300 to-rose-300 shadow-[0_8px_22px_rgba(217,70,239,0.14)]",
+                                      duration: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200/80",
+                                    }
+                                  : c.id === "career-ship" || lowerTitle.includes("career")
+                                    ? {
+                                        ring: "bg-gradient-to-r from-lime-400 via-emerald-300 to-teal-300 shadow-[0_8px_22px_rgba(132,204,22,0.14)]",
+                                        duration: "bg-lime-50 text-lime-800 border-lime-200/80",
+                                      }
+                                    : {
+                                        ring: "bg-gradient-to-r from-yellow-400 via-amber-300 to-orange-200 shadow-[0_8px_22px_rgba(234,179,8,0.14)]",
+                                        duration: "bg-yellow-50 text-yellow-800 border-yellow-200/80",
+                                      };
                 const dsaTaskInfo =
                   isDsa && c.id !== "recovery" ? DSA_TASKS[dsaTaskNum] : undefined;
-                const displaySubtitle = dsaTaskInfo
-                  ? `${dsaTaskInfo.title} · ${dsaTaskInfo.source}`
-                  : c.subtitle;
+                const displaySubtitle =
+                  c.id === "comm"
+                    ? commPromptOfDay(nowTick ?? new Date())
+                    : dsaTaskInfo
+                      ? `${dsaTaskInfo.title} · ${dsaTaskInfo.source}`
+                      : c.subtitle;
                 const underEffort =
                   done &&
                   c.effortMinutes != null &&
                   c.plannedMinutes != null &&
                   c.effortMinutes < c.plannedMinutes;
                 return (
-                  <article
+                  <div
                     key={c.id}
-                    className={`flex items-center gap-4 rounded-[18px] border-2 bg-white px-5 py-5 ${
-                      isDsa && !done
-                        ? "border-rose-400 shadow-[0_6px_22px_rgba(244,63,94,0.22)] ring-2 ring-rose-200/70"
-                        : "border-slate-200 shadow-[0_6px_18px_rgba(15,23,42,0.07)]"
-                    }`}
+                    className={`rounded-[22px] p-[1.5px] transition-all ${taskTheme.ring}`}
                   >
-                    <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[12px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
+                    <article className="flex items-center gap-4 rounded-[20.5px] bg-white px-5 py-5">
+                    <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[14px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
                       {(ICONS[c.id] ?? ICONS.dsa)()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-display text-[15px] font-extrabold leading-[1.2] tracking-[-0.01em] text-[#102243]">{c.title}</h3>
+                      <h3
+                        style={{
+                          fontFamily: isDsa
+                            ? "var(--font-space-task), sans-serif"
+                            : c.id === "communication" || lowerTitle.includes("communication")
+                              ? "var(--font-serif-task), Georgia, serif"
+                              : c.id === "core_cs" || lowerTitle.includes("aptitude") || lowerTitle.includes("core cs")
+                                ? "var(--font-outfit-task), sans-serif"
+                                : "var(--font-space-task), sans-serif",
+                        }}
+                        className="text-[16px] font-bold leading-[1.2] tracking-[-0.01em] text-[#0f172a]"
+                      >
+                        {c.title}
+                      </h3>
                       {displaySubtitle ? (
                         <p className="mt-0.5 text-[12px] font-medium leading-snug text-slate-500">{displaySubtitle}</p>
                       ) : null}
@@ -1476,7 +1593,7 @@ export default function TodayPage() {
                       ) : null}
                       {isDsa && !done ? (
                         <span
-                          className={`mt-1.5 inline-block rounded-md border px-2 py-[3px] text-[11px] font-extrabold leading-none ${
+                          className={`mt-1.5 inline-block whitespace-nowrap rounded-md border px-2 py-[3px] text-[11px] font-extrabold leading-none ${
                             focusMins != null && focusMins >= 25
                               ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]"
                               : "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]"
@@ -1491,6 +1608,68 @@ export default function TodayPage() {
                         <p className="mt-1 text-[12px] font-medium text-amber-600">
                           Not validated · tap to retry
                         </p>
+                      ) : null}
+                      {isDsa && c.id !== "recovery" && !done ? (
+                        <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-500">
+                          💡 {dsaHint(dsaTaskNum)}
+                        </p>
+                      ) : null}
+                      {c.id === "ai" ? (
+                        aiTopic ? (
+                          <div className="mt-1.5">
+                            <p className="text-[11.5px] font-bold leading-snug text-[#5b21b6]">
+                              {aiTopic.level} · {aiTopic.key}: {aiTopic.title}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {checksFor(aiTopic.type).map((label) => {
+                                const doneKey = checkDoneKey(aiTopic.key, label);
+                                const isDone = aiDone.has(doneKey);
+                                return (
+                                  <button
+                                    key={label}
+                                    type="button"
+                                    aria-pressed={isDone}
+                                    disabled={aiBusyKey === doneKey}
+                                    onClick={() => void toggleAiCheck(aiTopic.key, label)}
+                                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 text-[11.5px] font-extrabold transition active:scale-95 disabled:opacity-50 ${
+                                      isDone
+                                        ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]"
+                                        : "border-[#c7dbfc] bg-white text-[#2456e6]"
+                                    }`}
+                                  >
+                                    {isDone ? "✓ " : ""}{label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-[11.5px] font-bold text-[#5b21b6]">All AI topics done 🎉</p>
+                        )
+                      ) : null}
+                      {c.id === "project" ? (
+                        heroTask ? (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11.5px] font-bold leading-snug text-[#9a3412]">
+                              {heroTask.key}: {heroTask.title}
+                            </span>
+                            <button
+                              type="button"
+                              aria-pressed={aiDone.has(`${heroTask.key}:done`)}
+                              disabled={aiBusyKey === `${heroTask.key}:done`}
+                              onClick={() => void toggleAiCheck(heroTask.key, "Done")}
+                              className={`inline-flex min-h-[32px] items-center rounded-full border px-2.5 text-[11.5px] font-extrabold transition active:scale-95 disabled:opacity-50 ${
+                                aiDone.has(`${heroTask.key}:done`)
+                                  ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]"
+                                  : "border-orange-300 bg-white text-[#c2410c]"
+                              }`}
+                            >
+                              {aiDone.has(`${heroTask.key}:done`) ? "✓ Done" : "Mark done"}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-[11.5px] font-bold text-[#9a3412]">All HeroRAG queue tasks done 🎉</p>
+                        )
                       ) : null}
                       {startedAt && !isFinished && !done ? (
                         c.focusStartedAt ? (
@@ -1529,7 +1708,12 @@ export default function TodayPage() {
                         </p>
                       ) : null}
                     </div>
-                    <span className="mr-1 shrink-0 font-display text-[15px] font-extrabold tabular-nums leading-[1.25] text-[#102243]">{c.durationLabel}</span>
+                    <span
+                      style={{ fontFamily: "var(--font-mono-task), monospace" }}
+                      className={`mr-1 shrink-0 rounded-lg border px-2.5 py-1 text-[12.5px] font-bold tabular-nums leading-[1.2] ${taskTheme.duration}`}
+                    >
+                      {c.durationLabel}
+                    </span>
                     {startedAt ? (
                       <button
                         type="button"
@@ -1558,6 +1742,7 @@ export default function TodayPage() {
                       </button>
                     ) : null}
                   </article>
+                  </div>
                 );
               })}
             </div>
@@ -1659,7 +1844,7 @@ export default function TodayPage() {
                   type="button"
                   disabled={busyAction === "start"}
                   onClick={startMission}
-                  className="mt-3.5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4] disabled:opacity-60"
+                  className="mt-3.5 flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#2f6fed] via-[#2456e6] to-[#1d4ed8] font-display text-[17px] font-extrabold tracking-[-0.01em] text-white shadow-[0_12px_28px_rgba(36,86,230,0.34)] ring-1 ring-inset ring-white/25 transition-all hover:brightness-105 active:scale-[0.985] disabled:opacity-60"
                 >
                   <PlayIcon />
                   {busyAction === "start" ? "Starting…" : "Start mission"}
@@ -1670,7 +1855,7 @@ export default function TodayPage() {
                 <button
                   type="button"
                   onClick={openReport}
-                  className="mt-6 flex h-14 w-full items-center justify-center rounded-2xl bg-[#2456e6] font-display text-[17px] font-extrabold text-white shadow-[0_12px_26px_rgba(36,86,230,0.38)] active:bg-[#1e47c4]"
+                  className="mt-6 flex h-14 w-full items-center justify-center rounded-2xl bg-gradient-to-r from-[#2f6fed] via-[#2456e6] to-[#1d4ed8] font-display text-[17px] font-extrabold tracking-[-0.01em] text-white shadow-[0_12px_28px_rgba(36,86,230,0.34)] ring-1 ring-inset ring-white/25 transition-all hover:brightness-105 active:scale-[0.985]"
                 >
                   View Report
                 </button>

@@ -208,7 +208,7 @@ export default function OnboardingPage() {
   if (bootError) {
     return (
       <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-        <div className="flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-white shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+        <div className="ascend-bg-pattern flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
           <ErrorStateFull
             info={bootError}
             title="Onboarding couldn’t load"

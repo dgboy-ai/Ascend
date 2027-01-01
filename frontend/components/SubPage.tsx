@@ -23,7 +23,7 @@ export default function SubPage({
   const router = useRouter();
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+      <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         <SiteHeader />
         <main className="flex-1 px-5 pb-32">
           <div className="mt-4 flex items-center gap-3">

@@ -456,6 +456,18 @@ class Commit45Day(Base):
     updated_at = ts_col(onupdate=lambda: datetime.now(timezone.utc))
 
 
+class AiTopicCheck(Base):
+    """One ticked subcheck of an AI/HeroRAG topic (topic queue lives in the
+    frontend; this table only stores which checks are done, real-time)."""
+    __tablename__ = "ai_topic_checks"
+    __table_args__ = (UniqueConstraint("user_id", "topic_key", "check_key"),)
+    id = id_col()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUIDType, ForeignKey("users.id"), nullable=False)
+    topic_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    check_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at = ts_col()
+
+
 class IdempotencyKey(Base):
     __tablename__ = "idempotency_keys"
     __table_args__ = (UniqueConstraint("user_id", "operation", "idempotency_key"),)

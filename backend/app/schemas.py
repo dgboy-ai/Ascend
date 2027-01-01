@@ -180,6 +180,12 @@ class Commit45Patch(BaseModel):
         return self
 
 
+class AiTopicCheckPatch(BaseModel):
+    topic_key: str = Field(max_length=32)
+    check_key: str = Field(max_length=32)
+    done: bool
+
+
 ReasonCategory = Literal["holiday", "examination", "assignment", "college"]
 
 

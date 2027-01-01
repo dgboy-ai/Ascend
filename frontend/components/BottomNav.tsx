@@ -73,8 +73,8 @@ export default function BottomNav({
     )?.label ?? null;
   const effectiveActive = active !== undefined ? active : derived;
   return (
-    <nav className="fixed bottom-0 left-1/2 w-full max-w-[430px] -translate-x-1/2 border-t-[3px] border-slate-300 bg-white pb-[max(env(safe-area-inset-bottom),8px)] shadow-[0_-4px_14px_rgba(15,23,42,0.06)]">
-      <div className="grid grid-cols-4 divide-x-2 divide-slate-200">
+    <nav className="fixed bottom-0 left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t-2 border-slate-200 bg-white pb-[max(env(safe-area-inset-bottom),8px)] shadow-[0_-4px_14px_rgba(15,23,42,0.06)]">
+      <div className="grid grid-cols-4 divide-x divide-slate-100">
         {ITEMS.map((item) => {
           const isActive = item.label === effectiveActive;
           const content = (
@@ -82,8 +82,8 @@ export default function BottomNav({
               <span
                 className={`grid h-8 place-items-center rounded-full px-3.5 ${
                   isActive
-                    ? "bg-[#e8f0fe] shadow-[inset_0_0_0_1.5px_#c7dbff]"
-                    : ""
+                    ? "bg-[#e8f0fe] text-[#2456e6] ring-1 ring-[#c7dbff]"
+                    : "text-slate-500"
                 }`}
               >
                 {item.icon}

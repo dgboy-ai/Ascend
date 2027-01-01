@@ -506,6 +506,10 @@ export function patchProfile(patch: Partial<ProfilePayload>): Promise<ProfilePay
 }
 export function getUserSettings(): Promise<UserSettingsPayload> { return request("/settings", "GET"); }
 export function getCommit45Progress(): Promise<Commit45Progress> { return request("/commit45/progress", "GET"); }
+export function getAiTopicsProgress(): Promise<{ done: string[] }> { return request("/ai/topics/progress", "GET"); }
+export function patchAiTopicCheck(topicKey: string, checkKey: string, done: boolean): Promise<{ done: string[] }> {
+  return request("/ai/topics/check", "PATCH", { topic_key: topicKey, check_key: checkKey, done });
+}
 export function patchCommit45Day(day: string, selfCount: number, learnedCount: number): Promise<Commit45Progress> {
   return request("/commit45/day", "PATCH", { day, self_count: selfCount, learned_count: learnedCount });
 }

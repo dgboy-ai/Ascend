@@ -117,12 +117,27 @@ function outcomeClasses(mission: MissionHistoryItem): string {
   return "bg-[#eef2f7] text-slate-500";
 }
 
+function outcomeRingClasses(mission: MissionHistoryItem): string {
+  if (mission.covered_by_protection || mission.outcome === "fully_fulfilled") {
+    return "bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 shadow-[0_6px_18px_rgba(16,185,129,0.12)]";
+  }
+  if (mission.outcome === "partially_fulfilled") {
+    return "bg-gradient-to-r from-blue-400 via-indigo-300 to-sky-300 shadow-[0_6px_18px_rgba(36,86,230,0.10)]";
+  }
+  if (mission.outcome === "zero_validated") {
+    return "bg-gradient-to-r from-amber-400 via-orange-300 to-rose-300 shadow-[0_6px_18px_rgba(245,158,11,0.12)]";
+  }
+  return "bg-gradient-to-r from-slate-300 via-slate-200 to-slate-300 shadow-[0_4px_12px_rgba(15,23,42,0.05)]";
+}
+
 const cardCls = "rounded-[20px] border-2 border-slate-200 bg-white p-4 shadow-[0_4px_14px_rgba(15,23,42,0.05)]";
 
 export default function MonitorPage() {
   const router = useRouter();
   const now = useIstNow(30000);
   const [tab, setTab] = useState<TabId>("overview");
+  const [showAllMissions, setShowAllMissions] = useState(false);
+  const [showAllReports, setShowAllReports] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<MetricsOverview | null>(null);
@@ -245,7 +260,7 @@ export default function MonitorPage() {
 
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+      <div className="ascend-bg-pattern relative flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         <SiteHeader />
         <main className="flex-1 px-5 pb-32">
           <div className="mt-5 flex items-end justify-between gap-3">
@@ -301,7 +316,8 @@ export default function MonitorPage() {
             </div>
           ) : tab === "overview" ? (
             <>
-              <section className={`${cardCls} mt-4`}>
+              <div className="mt-4 rounded-[22px] bg-gradient-to-r from-blue-400 via-indigo-300 to-violet-300 p-[1.5px] shadow-[0_8px_24px_rgba(36,86,230,0.12)]">
+              <section className="rounded-[20.5px] bg-white p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-[#2456e6]">
@@ -310,7 +326,7 @@ export default function MonitorPage() {
                     <p className="mt-1 truncate font-display text-[17px] font-extrabold text-[#102243]">
                       {sectionErrors.metrics ? "Season couldn’t load" : (season?.name ?? "No season yet")}
                     </p>
-                    <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">
+                    <p style={{ fontFamily: "var(--font-mono-task), monospace" }} className="mt-0.5 text-[12px] font-semibold text-slate-500">
                       {season
                         ? `${season.activation_date ?? "Starts when you accept"}${season.original_end_date ? ` → ${season.original_end_date}` : plannedDays ? ` · ${plannedDays} eligible days planned` : " · dates not finalized"}`
                         : sectionErrors.metrics
@@ -328,9 +344,11 @@ export default function MonitorPage() {
                   </div>
                 ) : null}
               </section>
+              </div>
 
               {(pending.length > 0 || (metrics?.active_episodes.length ?? 0) > 0) ? (
-                <section className="mt-3 rounded-[20px] border-2 border-[#f2c879] bg-[#fff9ec] p-4 shadow-sm">
+                <div className="mt-3 rounded-[22px] bg-gradient-to-r from-amber-400 via-orange-300 to-yellow-300 p-[1.5px] shadow-[0_8px_22px_rgba(245,158,11,0.14)]">
+                <section className="rounded-[20.5px] bg-white p-4">
                   <p className="font-display text-[14.5px] font-extrabold text-amber-900">Attention needed</p>
                   {pending.length > 0 ? (
                     <p className="mt-1 text-[13px] font-medium leading-relaxed text-amber-800">
@@ -344,34 +362,40 @@ export default function MonitorPage() {
                     </p>
                   ))}
                 </section>
+                </div>
               ) : null}
 
               <div className="mt-3 grid grid-cols-2 gap-3">
-                <button type="button" onClick={() => setInfoModal("commitment")} className="rounded-[18px] border-2 border-[#f5d9a8] bg-gradient-to-br from-[#fff6e8] to-white p-4 text-left shadow-[0_8px_20px_rgba(217,164,65,0.14)] active:scale-[0.98]">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#ea580c]">Commitment streak</span>
-                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.commitment_streak?.current ?? 0)}</span>
-                  <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
-                    days{metrics?.commitment_streak?.last_date ? ` · last ${metrics.commitment_streak.last_date}` : ""}
-                  </span>
+                <button type="button" onClick={() => setInfoModal("commitment")} className="rounded-[20px] bg-gradient-to-r from-orange-400 via-amber-300 to-yellow-300 p-[1.5px] text-left shadow-[0_8px_22px_rgba(234,88,12,0.14)] active:scale-[0.98]">
+                  <div className="h-full rounded-[18.5px] bg-white p-4">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#ea580c]">Commitment streak</span>
+                    <span style={{ fontFamily: "var(--font-mono-task), monospace" }} className="mt-1 block text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.commitment_streak?.current ?? 0)}</span>
+                    <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
+                      days{metrics?.commitment_streak?.last_date ? ` · last ${metrics.commitment_streak.last_date}` : ""}
+                    </span>
+                  </div>
                 </button>
-                <button type="button" onClick={() => setInfoModal("communication")} className="rounded-[18px] border-2 border-[#9adbb5] bg-gradient-to-br from-[#eefaf1] to-white p-4 text-left shadow-[0_8px_20px_rgba(20,128,74,0.12)] active:scale-[0.98]">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#12805c]">Communication streak</span>
-                  <span className="mt-1 block font-display text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.communication_streak?.current ?? 0)}</span>
-                  <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
-                    days{metrics?.communication_streak?.last_date ? ` · last ${metrics.communication_streak.last_date}` : ""}
-                  </span>
+                <button type="button" onClick={() => setInfoModal("communication")} className="rounded-[20px] bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 p-[1.5px] text-left shadow-[0_8px_22px_rgba(16,185,129,0.14)] active:scale-[0.98]">
+                  <div className="h-full rounded-[18.5px] bg-white p-4">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.09em] text-[#12805c]">Communication streak</span>
+                    <span style={{ fontFamily: "var(--font-mono-task), monospace" }} className="mt-1 block text-[28px] font-extrabold leading-none tabular-nums text-[#102243]">{sectionErrors.metrics ? "—" : (metrics?.communication_streak?.current ?? 0)}</span>
+                    <span className="mt-1 block text-[11.5px] font-semibold text-slate-500">
+                      days{metrics?.communication_streak?.last_date ? ` · last ${metrics.communication_streak.last_date}` : ""}
+                    </span>
+                  </div>
                 </button>
               </div>
 
               {metrics?.showup_year ? (
-                <section className="mt-3 rounded-[20px] border-2 border-violet-200 bg-violet-50 p-4 shadow-sm">
+                <div className="mt-3 rounded-[22px] bg-gradient-to-r from-violet-400 via-purple-300 to-fuchsia-300 p-[1.5px] shadow-[0_8px_22px_rgba(139,92,246,0.14)]">
+                <section className="rounded-[20.5px] bg-white p-4">
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-display text-[15px] font-extrabold text-violet-900">
                       🎆 {metrics.showup_year.year} Resolution
                     </h2>
-                    <span className="shrink-0 font-display text-[15px] font-extrabold tabular-nums text-violet-800">
+                    <span style={{ fontFamily: "var(--font-mono-task), monospace" }} className="shrink-0 text-[14px] font-extrabold tabular-nums text-violet-800">
                       {metrics.showup_year.count}
-                      <span className="text-[12px] font-bold text-slate-500"> of {metrics.showup_year.goal} days shown up</span>
+                      <span className="text-[11.5px] font-bold text-slate-500">/{metrics.showup_year.goal} days</span>
                     </span>
                   </div>
                   <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-slate-700">
@@ -397,15 +421,17 @@ export default function MonitorPage() {
                     </p>
                   ) : null}
                 </section>
+                </div>
               ) : null}
 
               {commit45M && (commit45M.total_done > 0 || (todayKey != null && todayKey >= commit45M.start && todayKey <= commit45M.end)) ? (
-                <section className="mt-3 rounded-[20px] border-2 border-orange-200 bg-orange-50 p-4 shadow-sm">
+                <div className="mt-3 rounded-[22px] bg-gradient-to-r from-orange-400 via-rose-300 to-amber-300 p-[1.5px] shadow-[0_8px_22px_rgba(249,115,22,0.14)]">
+                <section className="rounded-[20.5px] bg-white p-4">
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-display text-[15px] font-extrabold text-orange-900">🏃 Commit45 progress</h2>
-                    <span className="shrink-0 font-display text-[15px] font-extrabold tabular-nums text-orange-800">
+                    <span style={{ fontFamily: "var(--font-mono-task), monospace" }} className="shrink-0 text-[14px] font-extrabold tabular-nums text-orange-800">
                       {commit45M.total_done}
-                      <span className="text-[12px] font-bold text-slate-500"> of {commit45M.total_goal} done</span>
+                      <span className="text-[11.5px] font-bold text-slate-500">/{commit45M.total_goal} done</span>
                     </span>
                   </div>
                   <div className="mt-2.5 h-[10px] overflow-hidden rounded-full border border-orange-200 bg-white" role="progressbar" aria-valuenow={commit45M.total_done} aria-valuemin={0} aria-valuemax={commit45M.total_goal} aria-label="Commit45 problems done">
@@ -423,6 +449,7 @@ export default function MonitorPage() {
                     Tick daily from Today after solving on TUF.
                   </p>
                 </section>
+                </div>
               ) : null}
 
               <section className={`${cardCls} mt-3`}>
@@ -475,24 +502,46 @@ export default function MonitorPage() {
                 ) : missions.length === 0 ? (
                   <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No missions yet.</p>
                 ) : (
-                  missions.map((m) => (
-                    <button
-                      key={m.mission_id}
-                      type="button"
-                      disabled={!m.report_id}
-                      onClick={() => void openReport(m.report_id)}
-                      className="cv-auto flex w-full items-center gap-3 rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 text-left shadow-[0_4px_14px_rgba(15,23,42,0.05)] disabled:opacity-80"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-display text-[14px] font-extrabold text-[#102243]">{prettyDate(m.operational_date)}</span>
-                        <span className="mt-0.5 block text-[12px] font-medium text-slate-500">
-                          {m.validated_count}/{m.assignment_count} validated · {minutesLabel(m.elapsed_minutes)} elapsed
-                          {m.reconciled ? " · reconciled" : ""}
-                        </span>
-                      </span>
-                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${outcomeClasses(m)}`}>{outcomeLabel(m)}</span>
-                    </button>
-                  ))
+                  <>
+                    {(showAllMissions ? missions : missions.slice(0, 5)).map((m) => (
+                      <div
+                        key={m.mission_id}
+                        className={`cv-auto rounded-[20px] p-[1.5px] transition-all ${outcomeRingClasses(m)}`}
+                      >
+                        <button
+                          type="button"
+                          disabled={!m.report_id}
+                          onClick={() => void openReport(m.report_id)}
+                          className="flex w-full items-center gap-3 rounded-[18.5px] bg-white px-4 py-3.5 text-left disabled:opacity-90 active:scale-[0.995]"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-display text-[15.5px] font-extrabold tracking-[-0.01em] text-[#0b1b3a]">
+                              {prettyDate(m.operational_date)}
+                            </span>
+                            <span
+                              style={{ fontFamily: "var(--font-mono-task), monospace" }}
+                              className="mt-1 block text-[11.5px] font-semibold tabular-nums text-slate-500"
+                            >
+                              {m.validated_count}/{m.assignment_count} validated · {minutesLabel(m.elapsed_minutes)} elapsed
+                              {m.reconciled ? " · reconciled" : ""}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${outcomeClasses(m)}`}>
+                            {outcomeLabel(m)}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                    {missions.length > 5 ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllMissions((v) => !v)}
+                        className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-[14px] border-2 border-slate-200 bg-white py-3 font-display text-[13px] font-extrabold text-[#2456e6] shadow-xs active:scale-[0.99]"
+                      >
+                        {showAllMissions ? "Show less (5)" : `Show all ${missions.length} missions ▾`}
+                      </button>
+                    ) : null}
+                  </>
                 )}
               </div>
 
@@ -503,31 +552,63 @@ export default function MonitorPage() {
                 ) : reports.length === 0 ? (
                   <p className="rounded-[18px] border-2 border-dashed border-slate-300 bg-white/70 px-4 py-8 text-center text-[13px] font-semibold text-slate-400">No reports yet — finish a mission to generate one.</p>
                 ) : (
-                  reports.map((r) => {
-                    const date = String((r.payload as { operational_date?: string }).operational_date ?? r.generated_at?.slice(0, 10) ?? "");
-                    return (
+                  <>
+                    {(showAllReports ? reports : reports.slice(0, 5)).map((r) => {
+                      const date = String((r.payload as { operational_date?: string }).operational_date ?? r.generated_at?.slice(0, 10) ?? "");
+                      const ring =
+                        r.outcome === "fully_fulfilled"
+                          ? "bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 shadow-[0_6px_18px_rgba(16,185,129,0.12)]"
+                          : r.outcome === "partially_fulfilled"
+                            ? "bg-gradient-to-r from-blue-400 via-indigo-300 to-sky-300 shadow-[0_6px_18px_rgba(36,86,230,0.10)]"
+                            : "bg-gradient-to-r from-amber-400 via-orange-300 to-rose-300 shadow-[0_6px_18px_rgba(245,158,11,0.12)]";
+                      const badge =
+                        r.outcome === "fully_fulfilled"
+                          ? "bg-[#dcf5e3] text-[#12805c]"
+                          : r.outcome === "partially_fulfilled"
+                            ? "bg-[#e8f0fe] text-[#2456e6]"
+                            : "bg-[#fff1e0] text-[#b45309]";
+                      return (
+                        <div key={r.id} className={`cv-auto rounded-[20px] p-[1.5px] transition-all ${ring}`}>
+                          <button
+                            type="button"
+                            onClick={() => void openReport(null, r)}
+                            className="flex w-full items-center gap-3 rounded-[18.5px] bg-white px-4 py-3.5 text-left active:scale-[0.995]"
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-display text-[15.5px] font-extrabold tracking-[-0.01em] text-[#0b1b3a]">
+                                {date ? prettyDate(date) : "Daily report"}
+                              </span>
+                              <span
+                                style={{ fontFamily: "var(--font-mono-task), monospace" }}
+                                className="mt-1 block text-[11.5px] font-semibold tabular-nums text-slate-500"
+                              >
+                                {minutesLabel(r.elapsed_minutes)} elapsed
+                              </span>
+                            </span>
+                            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${badge}`}>
+                              {r.outcome === "fully_fulfilled" ? "Fully" : r.outcome === "partially_fulfilled" ? "Partial" : "Zero"}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {reports.length > 5 ? (
                       <button
-                        key={r.id}
                         type="button"
-                        onClick={() => void openReport(null, r)}
-                        className="cv-auto flex w-full items-center gap-3 rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 text-left shadow-[0_4px_14px_rgba(15,23,42,0.05)]"
+                        onClick={() => setShowAllReports((v) => !v)}
+                        className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-[14px] border-2 border-slate-200 bg-white py-3 font-display text-[13px] font-extrabold text-[#2456e6] shadow-xs active:scale-[0.99]"
                       >
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-display text-[14px] font-extrabold text-[#102243]">{date ? prettyDate(date) : "Daily report"}</span>
-                          <span className="mt-0.5 block text-[12px] font-medium text-slate-500">{minutesLabel(r.elapsed_minutes)} elapsed</span>
-                        </span>
-                        <span className="shrink-0 rounded-full bg-[#e8f0fe] px-2.5 py-1 text-[11px] font-extrabold text-[#2456e6]">
-                          {r.outcome === "fully_fulfilled" ? "Fully" : r.outcome === "partially_fulfilled" ? "Partial" : "Zero"}
-                        </span>
+                        {showAllReports ? "Show less (5)" : `Show all ${reports.length} reports ▾`}
                       </button>
-                    );
-                  })
+                    ) : null}
+                  </>
                 )}
               </div>
             </>
           ) : (
             <>
-              <section className={`${cardCls} mt-4`}>
+              <div className="mt-4 rounded-[22px] bg-gradient-to-r from-amber-400 via-orange-300 to-yellow-300 p-[1.5px] shadow-[0_8px_22px_rgba(245,158,11,0.12)]">
+              <section className="rounded-[20.5px] bg-white p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Missed-days record</h2>
                   <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-[11px] font-extrabold text-slate-500">
@@ -552,8 +633,10 @@ export default function MonitorPage() {
                   </p>
                 ) : null}
               </section>
+              </div>
 
-              <section className={`${cardCls} mt-3`}>
+              <div className="mt-3 rounded-[22px] bg-gradient-to-r from-violet-400 via-indigo-300 to-blue-300 p-[1.5px] shadow-[0_8px_22px_rgba(99,102,241,0.12)]">
+              <section className="rounded-[20.5px] bg-white p-4">
                 <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Backlog</h2>
                 {sectionErrors.backlog ? (
                   <ErrorStateSection info={sectionErrors.backlog} title="Backlog couldn’t load" onRetry={retryLoad} />
@@ -576,8 +659,10 @@ export default function MonitorPage() {
                   </ul>
                 )}
               </section>
+              </div>
 
-              <section className={`${cardCls} mt-3`}>
+              <div className="mt-3 rounded-[22px] bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 p-[1.5px] shadow-[0_8px_22px_rgba(16,185,129,0.12)]">
+              <section className="rounded-[20.5px] bg-white p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Protected Time</h2>
                   <button type="button" onClick={() => setInfoModal("protection")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">How it works</button>
@@ -600,6 +685,7 @@ export default function MonitorPage() {
                   </ul>
                 )}
               </section>
+              </div>
             </>
           )}
         </main>

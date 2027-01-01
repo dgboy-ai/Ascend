@@ -390,6 +390,34 @@ def test_commit45_ticks_and_limits(client):
     assert "commit45_out_of_window" in outside.text
 
 
+def test_ai_topic_checks_roundtrip(client):
+    register(client)
+    assert client.get("/ai/topics/progress").json()["done"] == []
+
+    patched = client.patch("/ai/topics/check",
+                           json={"topic_key": "L0-S1", "check_key": "learn", "done": True},
+                           headers=MUT)
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["done"] == ["L0-S1:learn"]
+
+    patched2 = client.patch("/ai/topics/check",
+                            json={"topic_key": "L0-S1", "check_key": "build", "done": True},
+                            headers=MUT)
+    assert patched2.json()["done"] == ["L0-S1:build", "L0-S1:learn"]
+
+    # Toggle off removes the row (real-time untick).
+    off = client.patch("/ai/topics/check",
+                       json={"topic_key": "L0-S1", "check_key": "learn", "done": False},
+                       headers=MUT)
+    assert off.json()["done"] == ["L0-S1:build"]
+
+    bad = client.patch("/ai/topics/check",
+                       json={"topic_key": "bad key!", "check_key": "learn", "done": True},
+                       headers=MUT)
+    assert bad.status_code == 422, bad.text
+    assert "invalid_topic_key" in bad.text
+
+
 def test_week_review_and_new_year_resolution_delivery(client):
     from datetime import date as _date
 

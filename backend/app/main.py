@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from . import models, services, worker
 from .config import Settings, get_settings
 from .schemas import (
+    AiTopicCheckPatch,
     AmendmentIn,
     AttemptIn,
     Commit45Patch,
@@ -987,6 +988,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             result = services.upsert_commit45_day(
                 db, user.id, body.day, body.self_count, body.learned_count)
+            db.commit()
+            return result
+        except services.ApiError as exc:
+            db.rollback()
+            raise api_error(exc)
+
+    # ---------------------------------------------------------------- AI topic checks
+    @app.get("/ai/topics/progress")
+    def ai_topics_progress_route(user: models.User = Depends(current_user),
+                                 db: Session = Depends(get_db)) -> dict:
+        return services.ai_topics_progress(db, user.id)
+
+    @app.patch("/ai/topics/check")
+    def ai_topic_check_patch(body: AiTopicCheckPatch,
+                             user: models.User = Depends(current_user),
+                             db: Session = Depends(get_db),
+                             _: None = Depends(require_mutation_header)) -> dict:
+        try:
+            result = services.set_ai_topic_check(
+                db, user.id, body.topic_key, body.check_key, body.done)
             db.commit()
             return result
         except services.ApiError as exc:

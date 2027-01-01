@@ -98,7 +98,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
-      <div className="flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 bg-gradient-to-b from-white via-[#f8fafc] to-[#f1f5fa] px-5 pb-10 pt-10 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
+      <div className="ascend-bg-pattern flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 px-5 pb-10 pt-10 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <span

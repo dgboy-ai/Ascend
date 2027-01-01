@@ -36,6 +36,17 @@ body {
     0 2px 10px rgba(124, 77, 255, 0.4);
 }
 
+/* Strong, tactile white-to-warm-stone vignette */
+.ascend-bg-pattern {
+  background:
+    linear-gradient(90deg, rgba(120, 113, 108, 0.22) 0%, transparent 14%, transparent 86%, rgba(120, 113, 108, 0.26) 100%),
+    linear-gradient(180deg, #ffffff 0%, #f3f2ef 48%, #e2e0da 100%);
+  box-shadow:
+    inset 18px 0 32px -12px rgba(28, 25, 23, 0.16),
+    inset -18px 0 32px -12px rgba(28, 25, 23, 0.20),
+    0 0 40px rgba(15, 30, 61, 0.12);
+}
+
 /* Off-screen card lists: skip rendering until scrolled near (faster scroll). */
 .cv-auto {
   content-visibility: auto;

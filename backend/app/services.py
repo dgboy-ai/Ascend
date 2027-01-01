@@ -1953,6 +1953,34 @@ def upsert_commit45_day(db: Session, user_id: uuid.UUID, day: date,
     return commit45_progress(db, user_id)
 
 
+# ---------------------------------------------------------------- AI topic checks
+
+_AI_KEY_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
+
+
+def ai_topics_progress(db: Session, user_id: uuid.UUID) -> dict:
+    rows = db.scalars(select(models.AiTopicCheck).where(
+        models.AiTopicCheck.user_id == user_id)).all()
+    return {"done": sorted(f"{r.topic_key}:{r.check_key}" for r in rows)}
+
+
+def set_ai_topic_check(db: Session, user_id: uuid.UUID, topic_key: str,
+                       check_key: str, done: bool) -> dict:
+    if not _AI_KEY_RE.match(topic_key or "") or not _AI_KEY_RE.match(check_key or ""):
+        raise ApiError(422, "invalid_topic_key", "topic_key/check_key must be 1-32 letters, numbers or dashes")
+    row = db.scalar(select(models.AiTopicCheck).where(
+        models.AiTopicCheck.user_id == user_id,
+        models.AiTopicCheck.topic_key == topic_key,
+        models.AiTopicCheck.check_key == check_key))
+    if done and row is None:
+        db.add(models.AiTopicCheck(user_id=user_id, topic_key=topic_key, check_key=check_key))
+        db.flush()
+    elif not done and row is not None:
+        db.delete(row)
+        db.flush()
+    return ai_topics_progress(db, user_id)
+
+
 # ---------------------------------------------------------------- protection
 
 def _ist_midnight_utc(day: date) -> datetime:
