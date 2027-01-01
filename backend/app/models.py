@@ -187,6 +187,8 @@ class SeasonCampaign(Base):
     is_compulsory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Weekday mask (bit 0 = Monday ... bit 6 = Sunday); 127 = every day.
     scheduled_days: Mapped[int] = mapped_column(Integer, default=127, nullable=False)
+    # Optional per-weekday planned-minutes overrides {"5": 150} (Sat) etc.
+    weekday_minutes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     source_assignment_id: Mapped[uuid.UUID | None] = mapped_column(UUIDType, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

@@ -98,6 +98,44 @@ def test_today_mission_only_includes_scheduled_campaigns(client):
     assert actual == expected
 
 
+def test_weekday_minutes_override_saturday_and_sunday(client):
+    register(client)
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.ensure_draft_season(db, user)
+        camps = {c.id: c for c in db.scalars(select(models.Campaign)).all()}
+        for sc in db.scalars(select(models.SeasonCampaign).where(
+                models.SeasonCampaign.season_id == season.id)).all():
+            slug = camps[sc.campaign_id].slug if sc.campaign_id in camps else None
+            if slug == "dsa":
+                sc.scheduled_days = 127
+                sc.weekday_minutes = {"5": 150, "6": 45}  # Sat mock, Sun revision
+        db.commit()
+    finally:
+        db.close()
+
+    accepted = client.post("/onboarding/accept-season", json={}, headers=MUT)
+    assert accepted.status_code == 200, accepted.text
+
+    db = db_of(client)
+    try:
+        user = db.scalars(select(models.User)).first()
+        season = services.get_active_season(db, user.id)
+        # 2027-01-02 is a Saturday, 2027-01-03 a Sunday.
+        for day, expected_minutes in ((date(2027, 1, 2), 150), (date(2027, 1, 3), 45)):
+            od = services.get_or_create_day(db, user.id, season, day)
+            mission = services.get_or_create_mission(db, user.id, season, od)
+            dsa = db.scalar(select(models.MissionAssignment).where(
+                models.MissionAssignment.mission_id == mission.id,
+                models.MissionAssignment.campaign_slug == "dsa"))
+            assert dsa is not None, day
+            assert dsa.planned_minutes == expected_minutes, day
+        db.commit()
+    finally:
+        db.close()
+
+
 def test_planner_save_roundtrips_scheduled_days(client):
     register(client)
     plan = client.get("/onboarding/plan").json()

@@ -784,6 +784,7 @@ def _ensure_next_draft(db: Session, user: models.User,
             season_id=draft.id, campaign_id=sc.campaign_id, mode=sc.mode,
             position_kind="core", planned_minutes=sc.planned_minutes,
             is_compulsory=sc.is_compulsory, sort_order=sc.sort_order,
+            scheduled_days=sc.scheduled_days, weekday_minutes=sc.weekday_minutes,
         ))
     db.flush()
     return draft
@@ -972,6 +973,15 @@ def _is_scheduled(scheduled_days: int | None, day: date) -> bool:
     return bool((mask >> day.weekday()) & 1)
 
 
+def _planned_minutes_for(sc: models.SeasonCampaign, day: date) -> int | None:
+    """Weekday override ({"5": 150} = Saturday) else the campaign default."""
+    overrides = getattr(sc, "weekday_minutes", None) or {}
+    value = overrides.get(str(day.weekday()))
+    if isinstance(value, int) and value > 0:
+        return value
+    return sc.planned_minutes
+
+
 def get_or_create_mission(
     db: Session, user_id: uuid.UUID, season: models.Season, od: models.OperationalDay
 ) -> models.Mission:
@@ -1006,7 +1016,7 @@ def get_or_create_mission(
             campaign_slug=camp.slug,
             campaign_title=camp.title,
             assignment_kind="core",
-            planned_minutes=sc.planned_minutes,
+            planned_minutes=_planned_minutes_for(sc, od.operational_date),
             is_compulsory=sc.is_compulsory,
             sort_order=sc.sort_order,
         ))

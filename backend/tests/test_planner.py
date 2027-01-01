@@ -80,15 +80,17 @@ def test_plan_save_edits_fields_and_campaigns(client):
     seasons = get_plan(client)
     entry = copy.deepcopy(seasons[0])
     entry["name"] = "Season 02 — Builder (revised)"
-    entry["original_start_date"] = "2027-01-01"
-    entry["original_end_date"] = "2027-03-31"
+    _start = services.today_ist() + timedelta(days=1)
+    _end = _start + timedelta(days=89)
+    entry["original_start_date"] = _start.isoformat()
+    entry["original_end_date"] = _end.isoformat()
     entry["campaigns"][0]["planned_minutes"] = 150
     r = put_plan(client, [entry])
     assert r.status_code == 200, r.text
     saved = get_plan(client)[0]
     assert saved["name"] == "Season 02 — Builder (revised)"
-    assert saved["original_start_date"] == "2027-01-01"
-    assert saved["original_end_date"] == "2027-03-31"
+    assert saved["original_start_date"] == _start.isoformat()
+    assert saved["original_end_date"] == _end.isoformat()
     assert saved["campaigns"][0]["planned_minutes"] == 150
 
 
