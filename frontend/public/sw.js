@@ -2,12 +2,12 @@
  * Static assets (/_next/static, fonts, icons): cache-first with background
  * refresh. Navigations: network-first, cached-shell fallback when offline.
  * API calls (/api/*) are NEVER intercepted or cached. */
-const CACHE = "ascend-shell-v3";
+const CACHE = "ascend-shell-v4";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]).catch(() => undefined))
+    caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/badge-96.png"]).catch(() => undefined))
   );
 });
 
@@ -70,8 +70,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      icon: "/icon-512.png",
+      badge: "/badge-96.png",
       tag: data.tag || "ascend",
       vibrate: data.category === "critical" ? [100, 50, 100] : [50],
       data: { url: data.url || "/" },
