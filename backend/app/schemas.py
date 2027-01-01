@@ -156,7 +156,6 @@ class SettingsPatch(BaseModel):
     notify_unstarted: bool | None = None
     notify_unfinished: bool | None = None
     notify_next_day: bool | None = None
-    dsa_first_lock: bool | None = None
     dsa_current_task_num: int | None = Field(default=None, ge=1, le=200)
     resolution_text: str | None = Field(default=None, max_length=500)
 

@@ -438,7 +438,7 @@ export type ProfilePayload = {
 export type UserSettingsPayload = {
   timezone_name: string; quiet_start: string; quiet_end: string;
   notify_unstarted: boolean; notify_unfinished: boolean; notify_next_day: boolean;
-  dsa_first_lock?: boolean; dsa_current_task_num?: number; resolution_text?: string;
+  dsa_current_task_num?: number; resolution_text?: string;
 };
 
 export type Commit45Progress = {

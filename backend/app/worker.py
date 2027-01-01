@@ -132,8 +132,13 @@ def _assignments_of(db: Session, mission) -> list:
 def _is_relevant(note, mission, assigns, now) -> bool:
     """Delivery-time relevance from live mission state (not schedule-time
     guesses): a reminder whose moment has passed only lands if still true."""
-    if note.kind in ("next_day_reminder", "week_review"):
+    if note.kind == "week_review":
         return True
+    if note.kind == "next_day_reminder":
+        # Only on the evening it refers to (day before its operational_date);
+        # suppress if first processed later, when its copy would be stale.
+        return (services.today_ist(services._aware_utc(now))
+                == note.operational_date - timedelta(days=1))
     if note.kind == "new_year_resolution":
         return services.today_ist(services._aware_utc(now)) == note.operational_date
     if mission is None or mission.covered_by_protection:

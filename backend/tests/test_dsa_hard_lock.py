@@ -1,7 +1,7 @@
 """DSA forcing without a hard lock (owner decision 2026-12-31, replacing the
 DSA-first lock): other tasks stay open before DSA is validated (the old
-dsa_first_lock setting is dormant), focus pause/resume accounting, effort
-override, manual DSA task tracker."""
+dsa_first_lock field is dropped entirely), focus pause/resume accounting,
+effort override, manual DSA task tracker."""
 import uuid
 from datetime import timedelta
 
@@ -79,11 +79,11 @@ def today_by_slug(client):
 
 def test_other_tasks_open_before_dsa_even_with_old_lock_setting(client):
     register(client)
-    # The old setting is dormant: accepted for back-compat, but no longer gates.
+    # The old lock field is gone entirely: sending it is ignored, never gates.
     patched = client.patch("/settings", json={"dsa_first_lock": True,
                                                 "dsa_current_task_num": 7}, headers=MUT)
     assert patched.status_code == 200, patched.text
-    assert patched.json()["dsa_first_lock"] is True
+    assert "dsa_first_lock" not in patched.json()
     by_slug = start_today(client)
 
     ai_focus = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/focus-start", headers=MUT)
@@ -103,7 +103,7 @@ def test_other_tasks_open_before_dsa_even_with_old_lock_setting(client):
 
 def test_lock_off_by_default_allows_any_order(client):
     register(client)
-    assert client.get("/settings").json()["dsa_first_lock"] is False
+    assert "dsa_first_lock" not in client.get("/settings").json()
     by_slug = start_today(client)
     ai = client.post(f"/today/campaigns/{by_slug['ai-engineering']}/validation-attempts",
                      json={"answers": [True, True, True]}, headers=MUT)

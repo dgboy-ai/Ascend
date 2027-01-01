@@ -106,8 +106,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 worker.materialize_user_day(db, user, services.today_ist())
                 worker.process_due_notifications(
                     db, services.now_utc(), worker.in_app_deliver, user_id=user.id)
-        except Exception:
-            pass
+        except Exception as exc:
+            # Never poison the host request, but never fail silently either:
+            # notification bugs must be visible in prod logs.
+            print(f"[notification_tick] failed for user {user.id}: {exc!r}")
 
     def current_user(request: Request, db: Session = Depends(get_db)) -> models.User:
         token = request.cookies.get(COOKIE)

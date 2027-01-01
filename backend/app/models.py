@@ -123,7 +123,6 @@ class UserSettings(Base):
     notify_next_day: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     onboarding_step: Mapped[str] = mapped_column(String(32), default="welcome", nullable=False)
-    dsa_first_lock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     dsa_current_task_num: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     resolution_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
 

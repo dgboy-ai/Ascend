@@ -1819,7 +1819,7 @@ PROFILE_FIELDS = {
 SETTINGS_FIELDS = {
     "timezone_name", "quiet_start", "quiet_end",
     "notify_unstarted", "notify_unfinished", "notify_next_day",
-    "dsa_first_lock", "dsa_current_task_num", "resolution_text",
+    "dsa_current_task_num", "resolution_text",
 }
 
 
@@ -1882,7 +1882,6 @@ def settings_payload(row: models.UserSettings) -> dict:
         "notify_unstarted": row.notify_unstarted,
         "notify_unfinished": row.notify_unfinished,
         "notify_next_day": row.notify_next_day,
-        "dsa_first_lock": row.dsa_first_lock,
         "dsa_current_task_num": row.dsa_current_task_num,
         "resolution_text": row.resolution_text or "",
     }

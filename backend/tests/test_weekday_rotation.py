@@ -122,8 +122,11 @@ def test_weekday_minutes_override_saturday_and_sunday(client):
     try:
         user = db.scalars(select(models.User)).first()
         season = services.get_active_season(db, user.id)
-        # 2027-01-02 is a Saturday, 2027-01-03 a Sunday.
-        for day, expected_minutes in ((date(2027, 1, 2), 150), (date(2027, 1, 3), 45)):
+        # Next Saturday/Sunday relative to today (date-proof).
+        _today = services.today_ist()
+        _sat = _today + timedelta(days=(5 - _today.weekday()) % 7)
+        _sun = _today + timedelta(days=(6 - _today.weekday()) % 7)
+        for day, expected_minutes in ((_sat, 150), (_sun, 45)):
             od = services.get_or_create_day(db, user.id, season, day)
             mission = services.get_or_create_mission(db, user.id, season, od)
             dsa = db.scalar(select(models.MissionAssignment).where(

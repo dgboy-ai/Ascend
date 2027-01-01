@@ -1350,7 +1350,7 @@ export default function TodayPage() {
             {outcome ? (
               <p className="mt-2 text-[13px] font-semibold text-[#2456e6]">{outcome}</p>
             ) : null}
-            {(!panicTier || panicTier === "calm") && !isFinished && !protectedToday ? (
+            {(!panicTier || panicTier === "calm") && !isFinished && !protectedToday && racePace !== null ? (
               <p className="mt-3 rounded-[10px] bg-slate-50 px-3 py-2 text-[12px] font-semibold text-slate-500">
                 🏁 {raceDaysLeft} days to Mar 31 · {dsaRemaining} DSA tasks left · pace ~{racePace}/day
               </p>
@@ -1364,7 +1364,7 @@ export default function TodayPage() {
               <div aria-live="polite" className={`mt-4 rounded-[16px] border-2 px-4 py-3.5 ${panicBoxCls}`}>
                 <p className={`font-display text-[14px] font-extrabold leading-snug ${panicTitleCls}`}>{panicTitle}</p>
                 <p className={`mt-1 text-[12.5px] font-semibold leading-relaxed ${panicSubCls}`}>
-                  🏁 {raceDaysLeft} days to Mar 31 ({raceDsaDays} DSA days) · {dsaRemaining} DSA tasks left · pace needed ~{racePace}/day
+                  🏁 {raceDaysLeft} days to Mar 31 ({raceDsaDays} DSA days) · {dsaRemaining} DSA tasks left{racePace ? ` · pace needed ~${racePace}/day` : ""}
                   {commitmentStreak === 0 ? " · finish today fully to start your streak" : ""}
                 </p>
               </div>
