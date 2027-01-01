@@ -1563,7 +1563,16 @@ export default function TodayPage() {
                     key={c.id}
                     className={`rounded-[22px] p-[1.5px] transition-all ${taskTheme.ring}`}
                   >
-                    <article className="flex items-center gap-4 rounded-[20.5px] bg-white px-5 py-5">
+                    <article className="relative flex items-center gap-4 rounded-[20.5px] bg-white px-5 py-5">
+                    {c.compulsory ? (
+                      <span
+                        title="Compulsory"
+                        aria-label="Compulsory"
+                        className="absolute right-3 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 font-display text-[10px] font-extrabold text-white shadow-[0_0_10px_rgba(16,185,129,0.55)]"
+                      >
+                        C
+                      </span>
+                    ) : null}
                     <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-[14px] ring-1 ring-slate-900/5 ${c.tint} ${c.iconColor}`}>
                       {(ICONS[c.id] ?? ICONS.dsa)()}
                     </div>
@@ -1585,13 +1594,6 @@ export default function TodayPage() {
                       {displaySubtitle ? (
                         <p className="mt-0.5 text-[12px] font-medium leading-snug text-slate-500">{displaySubtitle}</p>
                       ) : null}
-                      {c.compulsory ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="inline-block rounded-md border border-[#9adbb5] bg-[#dcf5e3] px-2.5 py-[3px] text-[12px] font-bold text-[#12805c]">
-                            Compulsory
-                          </span>
-                        </div>
-                      ) : null}
                       {isDsa && !done ? (
                         <span
                           className={`mt-1.5 inline-block whitespace-nowrap rounded-md border px-2 py-[3px] text-[11px] font-extrabold leading-none ${
@@ -1610,17 +1612,17 @@ export default function TodayPage() {
                           Not validated · tap to retry
                         </p>
                       ) : null}
-                      {isDsa && c.id !== "recovery" && !done ? (
-                        <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-500">
-                          💡 {dsaHint(dsaTaskNum)}
-                        </p>
-                      ) : null}
                       {commSession && !done ? (
-                        <p className="mt-1 text-[11.5px] font-medium leading-snug text-slate-500">
-                          🎯 {commSession.drill}
-                          {commSession.revision ? <span className="block text-slate-400">↺ {commSession.revision}</span> : null}
-                          <span className="block text-slate-400">{COMM_STRUCTURE}</span>
-                        </p>
+                        <details className="mt-1.5">
+                          <summary className="cursor-pointer list-none font-display text-[11.5px] font-extrabold text-[#12805c]">
+                            🎯 View today’s drill ▾
+                          </summary>
+                          <div className="mt-1.5 rounded-[10px] border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-[11.5px] font-medium leading-relaxed text-slate-700">
+                            <p>{commSession.drill}</p>
+                            {commSession.revision ? <p className="mt-1 text-slate-500">↺ {commSession.revision}</p> : null}
+                            <p className="mt-1 text-slate-500">{COMM_STRUCTURE}</p>
+                          </div>
+                        </details>
                       ) : null}
                       {c.id === "ai" ? (
                         aiTopic ? (
@@ -1653,30 +1655,6 @@ export default function TodayPage() {
                           </div>
                         ) : (
                           <p className="mt-1 text-[11.5px] font-bold text-[#5b21b6]">All AI topics done 🎉</p>
-                        )
-                      ) : null}
-                      {c.id === "project" ? (
-                        heroTask ? (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11.5px] font-bold leading-snug text-[#9a3412]">
-                              {heroTask.key}: {heroTask.title}
-                            </span>
-                            <button
-                              type="button"
-                              aria-pressed={aiDone.has(`${heroTask.key}:done`)}
-                              disabled={aiBusyKey === `${heroTask.key}:done`}
-                              onClick={() => void toggleAiCheck(heroTask.key, "Done")}
-                              className={`inline-flex min-h-[32px] items-center rounded-full border px-2.5 text-[11.5px] font-extrabold transition active:scale-95 disabled:opacity-50 ${
-                                aiDone.has(`${heroTask.key}:done`)
-                                  ? "border-[#9adbb5] bg-[#dcf5e3] text-[#12805c]"
-                                  : "border-orange-300 bg-white text-[#c2410c]"
-                              }`}
-                            >
-                              {aiDone.has(`${heroTask.key}:done`) ? "✓ Done" : "Mark done"}
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="mt-1 text-[11.5px] font-bold text-[#9a3412]">All HeroRAG queue tasks done 🎉</p>
                         )
                       ) : null}
                       {startedAt && !isFinished && !done ? (

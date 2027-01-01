@@ -5,25 +5,8 @@
  * composited via .ascend-ring in globals.css — no repaint lag) plus gentle
  * skeleton placeholders behind it. Purely presentational. */
 
-export function AscendSpinner({ size = 72 }: { size?: number }) {
-  return (
-    <div aria-hidden className="relative shrink-0" style={{ width: size, height: size }}>
-      <div
-        className="ascend-ring absolute inset-0 rounded-full"
-        style={{
-          background:
-            "conic-gradient(from 0deg, transparent 0deg, rgba(47,111,237,0.12) 90deg, rgba(124,77,255,0.55) 190deg, #2f6fed 290deg, #2456e6 360deg)",
-          WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px))",
-          mask: "radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px))",
-        }}
-      />
-      <div className="absolute inset-[7px] grid place-items-center rounded-full bg-white shadow-[inset_0_0_0_2px_#e8f0fe]">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#2456e6" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ width: size * 0.38, height: size * 0.38 }} aria-hidden>
-          <path d="M3 20h18L14.5 6.5 19 12l-3.5-4L9 14l-2.5-3L3 20Z" />
-        </svg>
-      </div>
-    </div>
-  );
+export function AscendSpinner({ size = 56 }: { size?: number }) {
+  return <AscendDrawLogo size={size} />;
 }
 
 export function InlineLoader({ label = "Loading" }: { label?: string }) {
@@ -54,27 +37,40 @@ export function SkeletonCard({ className = "" }: { className?: string }) {
   );
 }
 
-export function SkeletonRows({ count = 3, className = "" }: { count?: number; className?: string }) {
+function AscendDrawLogo({ size = 56 }: { size?: number }) {
   return (
-    <div role="status" aria-label="Loading" className={`space-y-3 ${className}`}>
-      {Array.from({ length: count }).map((_, i) => (
-        <SkeletonCard key={i} />
-      ))}
-    </div>
+    <svg viewBox="0 0 48 48" style={{ width: size, height: size }} fill="none" aria-hidden>
+      <defs>
+        <linearGradient id="ascendDrawGrad" x1="6" y1="36" x2="42" y2="12" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2456e6" />
+          <stop offset="100%" stopColor="#7c4dff" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M8 35 L18 19 L25 27 L33 13 L40 35 Z"
+        stroke="#cbd5e1"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 35 L18 19 L25 27 L33 13 L40 35 Z"
+        stroke="url(#ascendDrawGrad)"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="ascend-logo-draw"
+      />
+    </svg>
   );
 }
 
-export function SkeletonFormFields({ count = 3 }: { count?: number }) {
-  return (
-    <div role="status" aria-label="Loading" className="space-y-4">
-      {Array.from({ length: count }).map((_, i) => (
-        <div key={i} aria-hidden>
-          <Block className="h-3 w-24" />
-          <Block className="mt-2 h-[52px] w-full" />
-        </div>
-      ))}
-    </div>
-  );
+export function SkeletonRows(_props: { count?: number; className?: string }) {
+  return null;
+}
+
+export function SkeletonFormFields(_props: { count?: number }) {
+  return null;
 }
 
 /** Full-page splash used by Today/onboarding bootstrap and the route-level
@@ -84,18 +80,35 @@ export function PageSplash({ label = "Loading" }: { label?: string }) {
     <div className="flex min-h-dvh justify-center bg-gradient-to-b from-[#e6eef8] via-[#eef2f7] to-[#dde7f3]">
       <div className="ascend-bg-pattern flex min-h-dvh w-full max-w-[430px] flex-col border-x-2 border-slate-300 px-6 py-10 shadow-[0_0_40px_rgba(15,30,61,0.10)]">
         <div role="status" aria-label={label} className="flex flex-1 flex-col items-center justify-center">
-          <AscendSpinner size={84} />
-          <p className="mt-5 bg-gradient-to-r from-[#12275a] to-[#2456e6] bg-clip-text font-display text-[26px] font-extrabold tracking-[-0.02em] text-transparent" aria-hidden>
+          <svg viewBox="0 0 48 48" className="h-16 w-16" fill="none">
+            <defs>
+              <linearGradient id="ascendDrawGrad" x1="6" y1="36" x2="42" y2="12" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#2456e6" />
+                <stop offset="100%" stopColor="#7c4dff" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M8 35 L18 19 L25 27 L33 13 L40 35 Z"
+              stroke="#cbd5e1"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M8 35 L18 19 L25 27 L33 13 L40 35 Z"
+              stroke="url(#ascendDrawGrad)"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="ascend-logo-draw"
+            />
+          </svg>
+          <p className="mt-4 bg-gradient-to-r from-[#12275a] via-[#2456e6] to-[#6d4aff] bg-clip-text font-display text-[28px] font-extrabold tracking-[-0.02em] text-transparent" aria-hidden>
             Ascend
           </p>
-          <p className="mt-1.5 font-display text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-400" aria-hidden>
+          <p className="mt-1.5 font-display text-[11px] font-extrabold uppercase tracking-[0.22em] text-slate-400" aria-hidden>
             {label}…
           </p>
-          <div aria-hidden className="mt-8 w-full space-y-3">
-            <Block className="h-[52px] w-full" />
-            <Block className="h-[52px] w-full" />
-            <Block className="h-[52px] w-2/3" />
-          </div>
         </div>
       </div>
     </div>

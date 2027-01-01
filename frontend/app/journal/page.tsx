@@ -503,11 +503,11 @@ export default function JournalPage() {
             <p className="mt-0.5 text-[12.5px] font-medium text-slate-500">Your private space to write, reflect and preserve your journey.</p>
           </div>
 
-          <div className="mt-4 grid grid-cols-5 gap-2" role="group" aria-label="Journal actions">
+          <div className="mt-4 grid grid-cols-5 gap-1.5" role="group" aria-label="Journal actions">
             <button
               type="button"
               onClick={openNew}
-              className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-slate-200 bg-white px-1 font-display text-[11px] font-extrabold text-[#102243] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-slate-200 bg-white px-1 text-center font-display text-[10px] font-extrabold leading-tight text-[#102243] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
             >
               <span aria-hidden className="text-[16px] leading-none text-[#2456e6]">✎</span>
               New Entry
@@ -515,15 +515,15 @@ export default function JournalPage() {
             <button
               type="button"
               onClick={openResolution}
-              className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-[#e8cf8f] bg-[#fff8ea] px-1 font-display text-[11px] font-extrabold text-[#7a5a12] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-[#e8cf8f] bg-[#fff8ea] px-1 text-center font-display text-[10px] font-extrabold leading-tight text-[#7a5a12] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
             >
               <span aria-hidden className="text-[16px] leading-none">🎆</span>
-              2027 Resolution
+              2027 Goal
             </button>
             <button
               type="button"
               onClick={() => { setSearch(""); setBookmarkedOnly(false); openNew(); }}
-              className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-slate-200 bg-white px-1 font-display text-[11px] font-extrabold text-[#102243] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-slate-200 bg-white px-1 text-center font-display text-[10px] font-extrabold leading-tight text-[#102243] shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98]"
             >
               <span aria-hidden className="text-[16px] leading-none text-[#2456e6]">▦</span>
               Calendar
@@ -532,7 +532,7 @@ export default function JournalPage() {
               type="button"
               aria-pressed={showSearch}
               onClick={() => { if (showSearch) { setSearch(""); setBookmarkedOnly(false); } }}
-              className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 px-1 font-display text-[11px] font-extrabold shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98] ${showSearch ? "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]" : "border-slate-200 bg-white text-[#102243]"}`}
+              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 px-1 text-center font-display text-[10px] font-extrabold leading-tight shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98] ${showSearch ? "border-[#c7dbfc] bg-[#e8f0fe] text-[#2456e6]" : "border-slate-200 bg-white text-[#102243]"}`}
             >
               <span aria-hidden className="text-[16px] leading-none text-[#2456e6]">⌕</span>
               Search
@@ -541,10 +541,10 @@ export default function JournalPage() {
               type="button"
               aria-pressed={bookmarkedOnly}
               onClick={() => setBookmarkedOnly((v) => !v)}
-              className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 px-1 font-display text-[11px] font-extrabold shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98] ${bookmarkedOnly ? "border-[#f5d9a8] bg-[#fff6e8] text-[#b45309]" : "border-slate-200 bg-white text-[#102243]"}`}
+              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[14px] border-2 px-1 text-center font-display text-[10px] font-extrabold leading-tight shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition active:scale-[0.98] ${bookmarkedOnly ? "border-[#f5d9a8] bg-[#fff6e8] text-[#b45309]" : "border-slate-200 bg-white text-[#102243]"}`}
             >
               <span aria-hidden className="text-[16px] leading-none text-[#d97706]">★</span>
-              Bookmarks
+              Saved
             </button>
           </div>
 
@@ -740,17 +740,25 @@ export default function JournalPage() {
                   ? d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
                   : entry.entry_date;
                 return (
-                <article key={entry.id} className="cv-auto relative overflow-hidden rounded-[18px] border-2 border-slate-200 bg-white px-4 py-3.5 shadow-[0_4px_14px_rgba(15,23,42,0.05)]">
+                <div
+                  key={entry.id}
+                  className={`cv-auto rounded-[20px] p-[1.5px] transition-all ${
+                    entry.bookmarked
+                      ? "bg-gradient-to-r from-amber-400 via-orange-300 to-yellow-300 shadow-[0_6px_18px_rgba(245,158,11,0.12)]"
+                      : "bg-gradient-to-r from-blue-300 via-indigo-200 to-slate-200 shadow-[0_6px_18px_rgba(36,86,230,0.08)]"
+                  }`}
+                >
+                <article className="relative overflow-hidden rounded-[18.5px] bg-white px-4 py-3.5">
                   <div className="flex items-start gap-3">
                     <div aria-hidden className="grid h-[54px] w-[46px] shrink-0 place-items-center rounded-[12px] bg-[#e8f0fe] text-center">
                       <div>
                         <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#2456e6]">{weekday}</p>
-                        <p className="font-display text-[11px] font-extrabold leading-tight text-[#102243]">{dayMonth}</p>
+                        <p style={{ fontFamily: "var(--font-mono-task), monospace" }} className="text-[11px] font-extrabold leading-tight text-[#102243]">{dayMonth}</p>
                       </div>
                     </div>
                     <button type="button" onClick={() => openEdit(entry)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate font-display text-[15.5px] font-extrabold leading-snug text-[#102243]">{entry.title || "Untitled"}</span>
-                      {entry.body ? <span className="mt-0.5 line-clamp-2 block break-words text-[13px] font-medium leading-relaxed text-slate-500">{entry.body}</span> : null}
+                      {entry.body ? <span className="mt-0.5 line-clamp-2 overflow-hidden text-ellipsis break-words text-[13px] font-medium leading-relaxed text-slate-500">{entry.body}</span> : null}
                     </button>
                     <button
                       type="button"
@@ -786,6 +794,7 @@ export default function JournalPage() {
                     <span aria-hidden className="absolute right-0 top-0 h-0 w-0 border-l-[22px] border-t-[22px] border-l-transparent border-t-amber-400" />
                   ) : null}
                 </article>
+                </div>
                 );
               })
             )}

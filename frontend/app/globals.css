@@ -53,6 +53,31 @@ body {
   contain-intrinsic-size: auto 120px;
 }
 
+@keyframes ascend-draw {
+  0% {
+    stroke-dashoffset: 120;
+    opacity: 0.4;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -120;
+    opacity: 0.4;
+  }
+}
+
+.ascend-logo-draw {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: ascend-draw 2.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
 @keyframes ascend-day-glow {
   0%,
   100% {

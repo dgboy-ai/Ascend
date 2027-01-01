@@ -312,7 +312,6 @@ export default function MonitorPage() {
           {loading ? (
             <div className="mt-4">
               <InlineLoader label="Loading monitor" />
-              <SkeletonRows count={3} />
             </div>
           ) : tab === "overview" ? (
             <>
@@ -452,37 +451,44 @@ export default function MonitorPage() {
                 </div>
               ) : null}
 
-              <section className={`${cardCls} mt-3`}>
+              <div className="mt-3 rounded-[22px] bg-gradient-to-r from-blue-400 via-teal-300 to-emerald-300 p-[1.5px] shadow-[0_8px_22px_rgba(36,86,230,0.10)]">
+              <section className="rounded-[20.5px] bg-white p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-[15px] font-extrabold text-[#0b1b3a]">Last 7 days</h2>
-                  <button type="button" onClick={() => setTab("activity")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">View All</button>
+                  <button type="button" onClick={() => setTab("activity")} className="font-display text-[12.5px] font-extrabold text-[#2456e6]">View All ›</button>
                 </div>
                 {sectionErrors.missions ? (
                   <div className="mt-3">
                     <ErrorStateSection info={sectionErrors.missions} title="Last 7 days couldn’t load" onRetry={retryLoad} />
                   </div>
                 ) : (
-                <div className="mt-3 grid grid-cols-7 gap-1.5">
+                <div className="mt-3.5 grid grid-cols-7 gap-1.5">
                   {last7.map(({ key, mission }) => {
                     const isProtected = protectedDates.has(key);
+                    const isToday = key === todayKey;
                     const label = isProtected ? "Protected" : mission ? outcomeLabel(mission) : "No mission";
-                    const dot = isProtected
-                      ? "bg-[#12805c] text-white"
-                      : mission?.outcome === "fully_fulfilled"
-                        ? "bg-[#1faa59] text-white"
-                        : mission?.outcome === "partially_fulfilled"
-                          ? "bg-[#2f6df6] text-white"
-                          : mission?.state === "finished"
-                            ? "bg-[#f59e0b] text-white"
-                            : mission
-                              ? "bg-[#eef2f7] text-slate-500 border-2 border-slate-300"
-                              : "bg-[#eef2f7] text-slate-400";
+                    const dot = isToday && mission?.state !== "finished"
+                      ? "border-2 border-dashed border-[#2456e6] bg-blue-50/80 text-[#2456e6] shadow-[0_0_12px_rgba(36,86,230,0.28)]"
+                      : isProtected
+                        ? "bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-[0_4px_14px_rgba(139,92,246,0.42)]"
+                        : mission?.outcome === "fully_fulfilled"
+                          ? "bg-gradient-to-br from-emerald-400 to-green-600 text-white shadow-[0_4px_14px_rgba(16,185,129,0.42)]"
+                          : mission?.outcome === "partially_fulfilled"
+                            ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_4px_14px_rgba(245,158,11,0.42)]"
+                            : mission?.state === "finished"
+                              ? "bg-gradient-to-br from-rose-400 to-red-500 text-white shadow-[0_4px_14px_rgba(244,63,94,0.38)]"
+                              : mission
+                                ? "border-2 border-rose-300 bg-rose-50 text-rose-600 shadow-[0_2px_8px_rgba(244,63,94,0.18)]"
+                                : "bg-slate-100 text-slate-400";
                     return (
-                      <div key={key} className="flex flex-col items-center gap-1" title={`${key} · ${label}`}>
-                        <span className={`grid h-9 w-9 place-items-center rounded-full font-display text-[12px] font-extrabold tabular-nums ${dot}`}>
-                          {key === todayKey ? "•" : new Date(`${key}T12:00:00Z`).getUTCDate()}
+                      <div key={key} className="flex flex-col items-center gap-1.5" title={`${key} · ${label}`}>
+                        <span
+                          style={{ fontFamily: "var(--font-mono-task), monospace" }}
+                          className={`grid h-9 w-9 place-items-center rounded-full text-[12px] font-extrabold tabular-nums ${dot}`}
+                        >
+                          {new Date(`${key}T12:00:00Z`).getUTCDate()}
                         </span>
-                        <span className="text-[9.5px] font-bold uppercase text-slate-400">
+                        <span className={`text-[10px] font-bold uppercase ${isToday ? "text-[#2456e6]" : "text-slate-400"}`}>
                           {new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "narrow", timeZone: "Asia/Kolkata" })}
                         </span>
                       </div>
@@ -490,8 +496,15 @@ export default function MonitorPage() {
                   })}
                 </div>
                 )}
-                <p className="mt-2.5 text-[11.5px] font-medium text-slate-400">Today’s dot stays open until the mission finishes. Protected days pause streaks.</p>
+                <div className="mt-3.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] font-bold text-slate-600">
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />Full</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.6)]" />Partial</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-violet-500 shadow-[0_0_6px_rgba(139,92,246,0.6)]" />Protected</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-rose-400 bg-rose-100" />Unattempted</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-dashed border-[#2456e6] bg-blue-50" />Today</span>
+                </div>
               </section>
+              </div>
             </>
           ) : tab === "activity" ? (
             <>

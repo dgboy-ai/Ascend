@@ -323,12 +323,22 @@ export default function SiteHeader() {
           >
             <MenuIcon />
           </button>
-          <span className="flex items-center gap-1.5">
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-[23px] w-[23px] text-[#2456e6]" aria-hidden>
-              <path d="M3 19.5 9.5 7l3.2 5.2L14.8 9l6.2 10.5H3Z" />
+          <span className="flex items-center gap-2">
+            <svg viewBox="0 0 24 24" className="h-[25px] w-[25px] drop-shadow-[0_0_8px_rgba(79,70,229,0.55)]" aria-hidden>
+              <defs>
+                <linearGradient id="headerMountainGrad" x1="3" y1="19.5" x2="21" y2="7" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#2f6fed" />
+                  <stop offset="55%" stopColor="#4f46e5" />
+                  <stop offset="100%" stopColor="#7c4dff" />
+                </linearGradient>
+              </defs>
+              <path fill="url(#headerMountainGrad)" d="M3 19.5 9.5 7l3.2 5.2L14.8 9l6.2 10.5H3Z" />
             </svg>
-            <span className="font-display text-[24px] font-extrabold leading-none tracking-[-0.02em] text-[#12275a]">
-              Ascend
+            <span className="relative inline-block pb-1">
+              <span className="bg-gradient-to-r from-[#0f172a] via-[#1e40af] to-[#6d28d9] bg-clip-text font-display text-[23px] font-extrabold leading-none tracking-[-0.025em] text-transparent">
+                Ascend
+              </span>
+              <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-gradient-to-r from-[#2f6fed] via-[#7c4dff] to-[#38bdf8] shadow-[0_0_8px_rgba(79,70,229,0.55)]" />
             </span>
           </span>
         </div>
@@ -367,7 +377,7 @@ export default function SiteHeader() {
             ) : null}
           </Link>
         </div>
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-gradient-to-r from-[#2f6fed] via-[#7c4dff] to-[#2f6fed] opacity-70" />
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-gradient-to-r from-[#2f6fed] via-[#7c4dff] to-[#38bdf8] shadow-[0_2px_12px_rgba(79,70,229,0.45)]" />
       </header>
 
       {/* Sidebar drawer */}
@@ -434,28 +444,30 @@ export default function SiteHeader() {
             </button>
           </div>
 
-          <Link
-            href="/profile"
-            onClick={closeSidebarDirect}
-            className="mx-4 mt-4 flex items-center gap-3.5 rounded-2xl border-2 border-slate-200 bg-gradient-to-br from-white to-[#eef4ff] p-4 shadow-sm active:bg-slate-50"
-          >
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#2f6fed] to-[#7c4dff] font-display text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(36,86,230,0.40)]" aria-hidden>
-              {profileName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "•"}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-display text-[16px] font-extrabold leading-[1.3] text-[#102243]">
-                {profileName}
+          <div className="mx-4 mt-4 rounded-[20px] bg-gradient-to-r from-blue-400 via-indigo-400 to-violet-400 p-[1.5px] shadow-[0_8px_24px_rgba(36,86,230,0.16)]">
+            <Link
+              href="/profile"
+              onClick={closeSidebarDirect}
+              className="flex items-center gap-3.5 rounded-[18.5px] bg-white p-4 active:bg-slate-50"
+            >
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#2f6fed] to-[#7c4dff] font-display text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(36,86,230,0.40)]" aria-hidden>
+                {profileName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "•"}
               </span>
-              <span className="block text-[12.5px] font-medium leading-[1.35] text-slate-500">
-                {headerStale ? "Header info may be stale — refresh failed." : "Personal, academic and career details."}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-display text-[16px] font-extrabold leading-[1.3] text-[#102243]">
+                  {profileName}
+                </span>
+                <span className="block text-[12px] font-medium leading-[1.35] text-slate-500">
+                  {headerStale ? "Header info may be stale — refresh failed." : "Personal, academic and career details."}
+                </span>
+                <span className="mt-2 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-orange-200 bg-gradient-to-r from-orange-50 to-rose-50 px-2.5 py-[3px] font-display text-[10.5px] font-extrabold text-orange-700 shadow-xs">
+                  🔥 Goal: Revenge · TryHard
+                </span>
               </span>
-              <span className="mt-1.5 inline-block rounded-full border border-[#c7dbff] bg-[#e9f1fe] px-2.5 py-[2px] text-[11px] font-extrabold text-[#2456e6]">
-                🎓 Class of 2028
-              </span>
-            </span>
-          </Link>
+            </Link>
+          </div>
 
-          <nav className="mt-5 px-3 pb-4" aria-label="Sidebar navigation">
+          <nav className="mt-5 space-y-2 px-4 pb-3" aria-label="Sidebar navigation">
             {MENU.map((item) => {
               const isActive = pathname === item.href;
               return (
@@ -464,7 +476,11 @@ export default function SiteHeader() {
                   href={item.href}
                   onClick={closeSidebarDirect}
                   aria-current={isActive ? "page" : undefined}
-                  className={`flex min-h-[56px] items-center gap-3.5 rounded-2xl px-3 py-3 ${isActive ? "bg-[#e8f0fe] shadow-[inset_0_0_0_2px_#b9d2ff]" : "active:bg-slate-50"}`}
+                  className={`flex min-h-[58px] items-center gap-3.5 rounded-[16px] border px-3.5 py-2.5 transition-all ${
+                    isActive
+                      ? "border-[#9ec0ff] bg-[#eef4ff] shadow-[0_4px_14px_rgba(36,86,230,0.14)]"
+                      : "border-slate-200/90 bg-white shadow-[0_2px_8px_rgba(15,23,42,0.04)] active:scale-[0.99] active:bg-slate-50"
+                  }`}
                 >
                   <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border-2 ${isActive ? "border-[#b9d2ff] bg-white text-[#2456e6]" : "border-slate-200 bg-[#f8fafc] text-slate-600"}`} aria-hidden>
                     {item.icon}
@@ -486,11 +502,11 @@ export default function SiteHeader() {
             })}
           </nav>
 
-          <div className="px-3 pb-2">
+          <div className="px-4 pb-2">
             <button
               type="button"
               onClick={() => void handleSignOut()}
-              className="flex min-h-[56px] w-full items-center gap-3.5 rounded-2xl px-3 py-3 text-left active:bg-red-50"
+              className="flex min-h-[56px] w-full items-center gap-3.5 rounded-[16px] border border-red-200/90 bg-[#fffafa] px-3.5 py-2.5 text-left shadow-[0_2px_8px_rgba(239,68,68,0.06)] active:scale-[0.99] active:bg-red-50"
             >
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border-2 border-red-200 bg-[#fff5f5] text-red-600" aria-hidden>
                 <LogoutIcon />
@@ -506,17 +522,23 @@ export default function SiteHeader() {
             </button>
           </div>
 
-          <div className="mt-auto px-5 pb-6 pt-4">
-            <div className="border-l-4 border-[#2456e6] pl-3">
-              <p className="font-display text-[13px] font-extrabold uppercase leading-[1.35] tracking-[0.06em] text-slate-500">
-                Project Ascend
+          <div className="mt-auto px-4 pb-6 pt-4">
+            <div className="rounded-[18px] bg-gradient-to-br from-[#0f1e3d] via-[#172554] to-[#1e3a8a] p-4 text-white shadow-[0_10px_24px_rgba(15,30,61,0.22)]">
+              <div className="flex items-center justify-between">
+                <p className="font-display text-[11px] font-extrabold uppercase tracking-[0.12em] text-blue-200">
+                  Project Ascend
+                </p>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-100">
+                  V1.0
+                </span>
+              </div>
+              <p style={{ fontFamily: "var(--font-mono-task), monospace" }} className="mt-1.5 text-[12.5px] font-bold tabular-nums text-white">
+                Dec 2026 – May 2028
               </p>
-              <p className="mt-0.5 text-[13px] font-bold tabular-nums text-slate-700">Dec 2026 – May 2028</p>
-              <p className="mt-1 font-serif text-[13.5px] italic leading-[1.45] text-slate-500">
+              <p className="mt-1.5 font-serif text-[13px] italic leading-[1.45] text-blue-100/90">
                 “One punch. A thousand times.”
               </p>
             </div>
-            <p className="mt-4 text-[11px] font-semibold text-slate-400">Ascend · V1.0</p>
           </div>
         </aside>
       </div>
