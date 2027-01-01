@@ -286,14 +286,17 @@ def _send_web_push(db: Session, user_id, payload: dict) -> None:
     from .config import get_settings
     cfg = get_settings()
     if not cfg.vapid_private_key or not cfg.vapid_public_key:
+        print(f"[webpush] skipped kind={payload.get('kind')}: VAPID keys not configured on server")
         return
     try:
         from pywebpush import webpush, WebPushException
-    except ImportError:
+    except ImportError as exc:
+        print(f"[webpush] skipped kind={payload.get('kind')}: pywebpush not installed ({exc!r})")
         return
     subs = db.scalars(select(models.PushSubscription).where(
         models.PushSubscription.user_id == user_id)).all()
     if not subs:
+        print(f"[webpush] skipped kind={payload.get('kind')}: no subscriptions for user {user_id}")
         return
     body = json.dumps({
         "title": payload["title"], "body": payload["body"],
@@ -301,9 +304,9 @@ def _send_web_push(db: Session, user_id, payload: dict) -> None:
         "tag": payload.get("tag") or payload.get("kind") or "ascend",
         "category": payload.get("category") or category_for(payload.get("kind")),
     })
-    # Env values pasted into dashboards often carry stray whitespace/newlines,
-    # which invalidates VAPID signing (FCM 400). Strip defensively.
-    subject = (cfg.vapid_subject or "").strip() or "mailto:admin@ascend.local"
+    # Env values pasted into dashboards often carry stray whitespace/newlines
+    # (even inside "mailto: <addr>"), which invalidates VAPID signing (FCM 400).
+    subject = "".join((cfg.vapid_subject or "").split()) or "mailto:admin@ascend.local"
     claims = {"sub": subject}
     for sub in subs:
         try:
