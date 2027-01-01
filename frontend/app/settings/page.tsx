@@ -28,14 +28,26 @@ import {
   getProtectionHistory,
   getReports,
   getUserSettings,
+  getVapidPublicKey,
   issueRecoveryCode,
   logout,
   patchUserSettings,
+  subscribePush,
+  unsubscribePush,
   renewProtection,
   resetFresh,
   type ProtectionPayload,
   type UserSettingsPayload,
 } from "@/lib/api";
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(new ArrayBuffer(rawData.length));
+  for (let i = 0; i < rawData.length; i += 1) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
 
 const inputCls =
   "mt-2 h-[50px] w-full rounded-[14px] border-2 border-slate-300 bg-[#f8fafc] px-3.5 text-[15px] font-semibold text-[#102243] outline-none focus:border-[#2456e6] focus:bg-white";
@@ -74,6 +86,66 @@ export default function SettingsPage() {
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [loadError, setLoadError] = useState<ErrorInfo | null>(null);
   const [resetPassword, setResetPassword] = useState("");
+  const [pushEnabled, setPushEnabled] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (!cancelled) setPushEnabled(Boolean(sub));
+      } catch {
+        /* detection is best-effort; the button still works via subscribe */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function togglePushNotifications() {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        throw new Error("This browser does not support phone notifications. On Android use Chrome; on iPhone add Ascend to your Home Screen first.");
+      }
+      const reg = await navigator.serviceWorker.ready;
+      if (pushEnabled) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) await sub.unsubscribe();
+        await unsubscribePush();
+        setPushEnabled(false);
+        setNotice("Phone notifications turned off on this device.");
+        return;
+      }
+      const { public_key } = await getVapidPublicKey();
+      if (!public_key) throw new Error("Phone notifications are not configured on the server yet.");
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("Notification permission was not granted.");
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
+      const json = sub.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        throw new Error("Could not create a push subscription on this device.");
+      }
+      await subscribePush({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth });
+      setPushEnabled(true);
+      setNotice("Phone notifications on. Reminders will reach this device.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      else setError(err instanceof Error ? err.message : "Could not change phone notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
   const [resetConfirm, setResetConfirm] = useState("");
 
   const load = useCallback(async () => {
@@ -343,6 +415,26 @@ export default function SettingsPage() {
               </span>
             </label>
           ))}
+          <div className="flex items-center gap-3 rounded-[14px] border-2 border-slate-100 bg-slate-50/70 px-3.5 py-3">
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-[14px] font-extrabold text-[#102243]">🔔 Phone notifications</span>
+              <span className="block text-[12px] font-medium text-slate-500">
+                {pushEnabled === null
+                  ? "Send reminders to this device's lock screen."
+                  : pushEnabled
+                    ? "On for this device. Tap to turn off."
+                    : "Off. Tap to enable on this device."}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={pushBusy || pushEnabled === null}
+              onClick={() => void togglePushNotifications()}
+              className="min-h-[40px] shrink-0 rounded-[11px] bg-[#2456e6] px-3.5 font-display text-[12.5px] font-extrabold text-white disabled:opacity-50"
+            >
+              {pushBusy ? "Working…" : pushEnabled ? "Turn off" : "Enable"}
+            </button>
+          </div>
           <label className="block">
             <span className={labelCls}>🎆 2027 Resolution (shown on Today)</span>
             <textarea
@@ -355,7 +447,7 @@ export default function SettingsPage() {
             />
           </label>
           <p className="text-[12px] font-medium leading-relaxed text-slate-400">
-            Reminders respect quiet hours and protection. Phone push delivery is still being connected — in-app reminders appear when you open Ascend.
+            Reminders respect quiet hours and protection. Phone push needs this device's permission above; in-app reminders always work.
           </p>
         </section>
       ) : null}

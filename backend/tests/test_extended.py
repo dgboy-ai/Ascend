@@ -390,6 +390,35 @@ def test_commit45_ticks_and_limits(client):
     assert "commit45_out_of_window" in outside.text
 
 
+def test_push_subscription_roundtrip(client):
+    register(client)
+    key = client.get("/push/vapid-public-key")
+    assert key.status_code == 200, key.text
+    assert "public_key" in key.json()
+
+    body = {"endpoint": "https://push.example/abc", "p256dh": "pk", "auth": "ak"}
+    sub = client.post("/push/subscriptions", json=body, headers=MUT)
+    assert sub.status_code == 200, sub.text
+    # Idempotent upsert by endpoint.
+    again = client.post("/push/subscriptions", json=body, headers=MUT)
+    assert again.status_code == 200, again.text
+
+    db = db_of(client)
+    try:
+        rows = db.scalars(select(models.PushSubscription)).all()
+        assert len(rows) == 1
+    finally:
+        db.close()
+
+    unsub = client.delete("/push/subscriptions", headers=MUT)
+    assert unsub.status_code == 200, unsub.text
+    db = db_of(client)
+    try:
+        assert db.scalars(select(models.PushSubscription)).all() == []
+    finally:
+        db.close()
+
+
 def test_ai_topic_checks_roundtrip(client):
     register(client)
     assert client.get("/ai/topics/progress").json()["done"] == []

@@ -32,6 +32,7 @@ from .schemas import (
     ProfilePatch,
     ProtectionActivateIn,
     ProtectionRenewIn,
+    PushSubscriptionIn,
     ReconcileIn,
     RegisterIn,
     ResetFreshIn,

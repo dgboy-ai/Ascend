@@ -1410,6 +1410,14 @@ def notify_event(db: Session, user_id: uuid.UUID, day: date, kind: str,
         title=title, body=body, payload={}, scheduled_for=now, delivered_at=now)
     db.add(note)
     db.flush()
+    # Event notices are born delivered; also push them to phones (lazy import
+    # avoids the services<->worker cycle; no-ops when VAPID is unconfigured).
+    try:
+        from .worker import _send_web_push
+
+        _send_web_push(db, user_id, {"title": title, "body": body})
+    except Exception as exc:  # push must never break the host mutation
+        print(f"[notify_event] web push failed for user {user_id}: {exc!r}")
     return note
 
 
