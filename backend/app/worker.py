@@ -301,20 +301,31 @@ def _send_web_push(db: Session, user_id, payload: dict) -> None:
         "tag": payload.get("tag") or payload.get("kind") or "ascend",
         "category": payload.get("category") or category_for(payload.get("kind")),
     })
-    claims = {"sub": cfg.vapid_subject or "mailto:admin@ascend.local"}
+    # Env values pasted into dashboards often carry stray whitespace/newlines,
+    # which invalidates VAPID signing (FCM 400). Strip defensively.
+    subject = (cfg.vapid_subject or "").strip() or "mailto:admin@ascend.local"
+    claims = {"sub": subject}
     for sub in subs:
         try:
             webpush(
-                subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+                subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh.strip(), "auth": sub.auth.strip()}},
                 data=body,
-                vapid_private_key=cfg.vapid_private_key,
+                vapid_private_key=cfg.vapid_private_key.strip(),
                 vapid_claims=claims,
             )
+            print(f"[webpush] sent {payload.get('kind')} to user {user_id} endpoint={sub.endpoint[:48]}...")
         except WebPushException as exc:
-            if exc.response is not None and exc.response.status_code in (404, 410):
+            status = exc.response.status_code if exc.response is not None else None
+            detail = ""
+            try:
+                detail = exc.response.text[:200] if exc.response is not None else ""
+            except Exception:
+                pass
+            print(f"[webpush] FAILED status={status} kind={payload.get('kind')} detail={detail!r} exc={exc!r}")
+            if status in (404, 410):
                 db.delete(sub)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[webpush] ERROR kind={payload.get('kind')} exc={exc!r}")
 
 
 def in_app_deliver(payload: dict) -> bool:
